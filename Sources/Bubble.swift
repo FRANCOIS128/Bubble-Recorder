@@ -1,0 +1,382 @@
+import AppKit
+import AVFoundation
+import SwiftUI
+
+/// Points, relative to the selected display's lower left. Do not mix CGDisplayBounds
+/// (top-left coordinates) with AppKit global coordinates, even on Retina displays.
+struct BubbleGeometry {
+    let screen: CGSize
+    let diameter: CGFloat
+
+    init(screen: CGSize, diameter: CGFloat) {
+        self.screen = screen
+        self.diameter = min(screen.width, screen.height, max(1, diameter.rounded()))
+    }
+
+    var travel: CGSize {
+        CGSize(width: screen.width - diameter, height: screen.height - diameter)
+    }
+
+    func clamped(_ point: CGPoint) -> CGRect {
+        CGRect(x: min(travel.width, max(0, point.x.rounded())),
+               y: min(travel.height, max(0, point.y.rounded())),
+               width: diameter, height: diameter)
+    }
+
+    // Top left, top right, bottom left, bottom right.
+    func corner(_ index: Int) -> CGRect {
+        let dx = min(24, travel.width / 2)
+        let dy = min(index < 2 ? 48 : 24, travel.height / 2)
+        return clamped(CGPoint(x: index % 2 == 0 ? dx : travel.width - dx,
+                               y: index < 2 ? travel.height - dy : dy))
+    }
+
+    func snap(at origin: CGPoint) -> Int? {
+        let point = clamped(origin).origin
+        let column = point.x > travel.width / 2 ? 1 : 0
+        let row = point.y > travel.height / 2 ? 0 : 2
+        guard min(point.x, travel.width - point.x) <= 56,
+              min(point.y, travel.height - point.y) <= 64 else { return nil }
+        return row + column
+    }
+
+    func normalized(_ origin: CGPoint) -> CGPoint {
+        let point = clamped(origin).origin
+        return CGPoint(x: point.x / max(1, travel.width), y: point.y / max(1, travel.height))
+    }
+
+    func restored(_ position: CGPoint) -> CGRect {
+        clamped(CGPoint(x: position.x * travel.width, y: position.y * travel.height))
+    }
+}
+
+private final class CameraPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    // Only BubbleGeometry constrains the panel. The visibleFrame changes between
+    // fullscreen and ordinary Spaces as the menu bar and Dock appear.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+}
+
+private final class CameraSurface: NSView {
+    private let circle = CALayer()
+    private let video = AVSampleBufferDisplayLayer()
+    weak var owner: BubbleController?
+    private var grab: NSPoint?
+    private var wasDragged = false
+    private var style = BubbleStyle()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        circle.masksToBounds = true
+        circle.backgroundColor = NSColor.black.cgColor
+        video.videoGravity = .resizeAspectFill
+        circle.addSublayer(video)
+        layer?.addSublayer(circle)
+        setAccessibilityLabel("Camera preview")
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func apply(_ style: BubbleStyle) {
+        self.style = style
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let side = min(bounds.width, bounds.height)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let size = CGSize(width: side, height: side)
+        circle.bounds = CGRect(origin: .zero, size: size)
+        circle.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        circle.cornerRadius = side / 2
+        circle.borderWidth = style.border
+        circle.borderColor = style.color.cgColor
+        video.bounds = circle.bounds
+        video.position = CGPoint(x: side / 2, y: side / 2)
+        video.setAffineTransform(CGAffineTransform(scaleX: style.mirror ? -1 : 1, y: 1))
+        if owner == nil {
+            layer?.shadowPath = CGPath(ellipseIn: circle.frame, transform: nil)
+            layer?.shadowRadius = 7
+            layer?.shadowOffset = CGSize(width: 0, height: -2)
+            layer?.shadowOpacity = style.shadow ? 0.24 : 0
+        }
+        CATransaction.commit()
+    }
+
+    func present(_ sample: CMSampleBuffer) {
+        let renderer = video.sampleBufferRenderer
+        if renderer.status == .failed || renderer.requiresFlushToResumeDecoding {
+            renderer.flush()
+        }
+        if renderer.isReadyForMoreMediaData {
+            renderer.enqueue(sample)
+        }
+    }
+
+    func clear() {
+        video.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { owner != nil }
+
+    override func resetCursorRects() {
+        if owner != nil { addCursorRect(bounds, cursor: .openHand) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let owner else { return }
+        if event.modifierFlags.contains(.control) {
+            rightMouseDown(with: event)
+            return
+        }
+        let mouse = NSEvent.mouseLocation
+        let origin = owner.globalOrigin
+        wasDragged = false
+        grab = CGPoint(x: mouse.x - origin.x, y: mouse.y - origin.y)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let grab else { return }
+        let mouse = NSEvent.mouseLocation
+        wasDragged = true
+        owner?.drag(to: CGPoint(x: mouse.x - grab.x, y: mouse.y - grab.y))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard grab != nil else { return }
+        grab = nil
+        guard wasDragged else { return }
+        owner?.endDrag(allowSnap: !event.modifierFlags.contains(.option))
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard let owner else { return super.scrollWheel(with: event) }
+        guard event.momentumPhase.isEmpty else { return }
+        let scale: CGFloat = event.hasPreciseScrollingDeltas ? 0.6 : 8
+        owner.resize(to: style.diameter + scale * event.scrollingDeltaY)
+    }
+
+    override func magnify(with event: NSEvent) {
+        owner?.resize(to: style.diameter * (1 + event.magnification))
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        guard owner != nil else { return }
+        let menu = NSMenu()
+        func add(_ title: String, action: Selector, tag: Int = 0) {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.tag = tag
+        }
+        for (title, size) in [("Small", 120), ("Medium", 176), ("Large", 240)] {
+            add(title, action: #selector(sizeSelected), tag: size)
+            if CGFloat(size) == style.diameter { menu.items.last?.state = .on }
+        }
+        menu.addItem(.separator())
+        for (index, title) in ["Top Left", "Top Right", "Bottom Left", "Bottom Right"].enumerated() {
+            add(title, action: #selector(cornerSelected), tag: index)
+        }
+        menu.addItem(.separator())
+        add("Hide Camera", action: #selector(hideCamera))
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
+
+    @objc private func sizeSelected(_ item: NSMenuItem) { owner?.resize(to: CGFloat(item.tag)) }
+    @objc private func cornerSelected(_ item: NSMenuItem) { owner?.place(item.tag) }
+    @objc private func hideCamera() { owner?.onHide?() }
+}
+
+@MainActor
+final class BubbleController {
+    var active: Bool { panel.isVisible && panel.isOnActiveSpace && !panel.canBecomeKey }
+    var onResize: ((CGFloat) -> Void)?
+    var onMove: ((CGRect) -> Void)?
+    var onHide: (() -> Void)?
+    private(set) var rect = CGRect.zero
+
+    private let panel: CameraPanel
+    private let surface = CameraSurface(frame: .zero)
+    private var style = BubbleStyle()
+    private var screenFrame = CGRect.zero
+    private var positionKey = ""
+    private var pinned: Int? = 1
+    private var position = CGPoint(x: 1, y: 1)
+    private var spaceObserver: NSObjectProtocol?
+    private var shouldShow = false
+    private var format: CMVideoFormatDescription?
+    fileprivate weak var preview: CameraSurface?
+    fileprivate var globalOrigin: CGPoint { panel.frame.origin }
+    private var geometry: BubbleGeometry {
+        BubbleGeometry(screen: screenFrame.size, diameter: style.diameter)
+    }
+
+    init() {
+        panel = CameraPanel(contentRect: NSRect(x: 0, y: 0, width: 176, height: 176),
+                            styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hidesOnDeactivate = false
+        panel.canHide = false
+        panel.isMovable = false
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.isExcludedFromWindowsMenu = true
+        panel.sharingType = .none
+        panel.animationBehavior = .none
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue - 1)
+        panel.collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications,
+                                    .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        surface.owner = self
+        panel.contentView = surface
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.shouldShow else { return }
+                self.arrange()
+                self.panel.orderFrontRegardless()
+            }
+        }
+    }
+
+    deinit {
+        if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
+    }
+
+    func update(screen: NSScreen, style: BubbleStyle) {
+        let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+        let uuid = id.flatMap { CGDisplayCreateUUIDFromDisplayID($0)?.takeRetainedValue() }
+        let name = uuid.map { CFUUIDCreateString(nil, $0) as String } ?? screen.localizedName
+        let key = "Bubble.position." + name
+        if key != positionKey {
+            positionKey = key
+            pinned = 1
+            position = CGPoint(x: 1, y: 1)
+            if let saved = UserDefaults.standard.array(forKey: key) as? [Double], saved.count == 3 {
+                position = CGPoint(x: saved[0], y: saved[1])
+                pinned = (0...3).first { Double($0) == saved[2] }
+            }
+        }
+        screenFrame = screen.frame
+        self.style = style
+        surface.apply(style)
+        panel.hasShadow = style.shadow
+        arrange()
+        shouldShow = style.visible
+        if style.visible {
+            if !panel.isVisible { panel.orderFrontRegardless() }
+        } else {
+            panel.orderOut(nil)
+            surface.clear()
+        }
+    }
+
+    func place(_ corner: Int) {
+        guard (0...3).contains(corner) else { return }
+        pinned = corner
+        arrange()
+        persist()
+    }
+
+    private func persist() {
+        guard !positionKey.isEmpty else { return }
+        UserDefaults.standard.set([Double(position.x), Double(position.y), Double(pinned ?? -1)],
+                                  forKey: positionKey)
+    }
+
+    private func arrange() {
+        guard !screenFrame.isEmpty else { return }
+        let frame = pinned.map { geometry.corner($0) } ?? geometry.restored(position)
+        let target = frame.offsetBy(dx: screenFrame.minX, dy: screenFrame.minY)
+        if panel.frame != target {
+            let resized = panel.frame.size != target.size
+            panel.setFrame(target, display: true)
+            if resized { panel.invalidateShadow() }
+        }
+        let actual = panel.frame.offsetBy(dx: -screenFrame.minX, dy: -screenFrame.minY)
+        if actual != rect {
+            rect = actual
+            onMove?(actual)
+        }
+    }
+
+    fileprivate func drag(to origin: CGPoint) {
+        pinned = nil
+        let local = CGPoint(x: origin.x - screenFrame.minX, y: origin.y - screenFrame.minY)
+        position = geometry.normalized(local)
+        arrange()
+    }
+
+    fileprivate func endDrag(allowSnap: Bool) {
+        if allowSnap, let corner = geometry.snap(at: rect.origin) {
+            place(corner)
+        } else {
+            persist()
+        }
+    }
+
+    fileprivate func resize(to diameter: CGFloat) {
+        let updated = min(400, max(80, diameter.rounded()))
+        guard updated != style.diameter else { return }
+        style.diameter = updated
+        surface.apply(style)
+        arrange()
+        onResize?(updated)
+    }
+
+    // Both previews share the same image without copying through NSImage or CGImage.
+    // Use host time here, independent of the movie clock, so pausing never stalls preview.
+    func showFrame(_ pixelBuffer: CVPixelBuffer) {
+        let inlineVisible = preview?.window?.isVisible == true && preview?.isHiddenOrHasHiddenAncestor == false
+        guard panel.isVisible || inlineVisible else { return }
+        if format.map({ CMVideoFormatDescriptionMatchesImageBuffer($0, imageBuffer: pixelBuffer) }) != true {
+            guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: pixelBuffer,
+                                                              formatDescriptionOut: &format) == noErr else { return }
+        }
+        guard let format else { return }
+        var timing = CMSampleTimingInfo(duration: .invalid,
+                                       presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
+                                       decodeTimeStamp: .invalid)
+        var sample: CMSampleBuffer?
+        guard CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: pixelBuffer,
+                                                        formatDescription: format, sampleTiming: &timing,
+                                                        sampleBufferOut: &sample) == noErr,
+              let sample else { return }
+        if panel.isVisible { surface.present(sample) }
+        if inlineVisible { preview?.present(sample) }
+    }
+
+    func close() {
+        shouldShow = false
+        panel.orderOut(nil)
+        surface.clear()
+        preview?.clear()
+        format = nil
+    }
+}
+
+struct CameraPreview: NSViewRepresentable {
+    let controller: BubbleController
+    let style: BubbleStyle
+
+    func makeNSView(context: Context) -> NSView {
+        let view = CameraSurface(frame: .zero)
+        view.apply(style)
+        controller.preview = view
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        guard let view = nsView as? CameraSurface else { return }
+        controller.preview = view
+        view.apply(style)
+    }
+}

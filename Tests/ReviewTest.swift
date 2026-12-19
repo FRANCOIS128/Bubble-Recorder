@@ -1,0 +1,46 @@
+import AppKit
+import SwiftUI
+import AVFoundation
+
+@main @MainActor
+final class ReviewTest: NSObject, NSApplicationDelegate {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = ReviewTest()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        withExtendedLifetime(delegate) { app.run() }
+    }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Task { @MainActor in
+            do {
+                let studio = Studio()
+                let content = NSHostingController(rootView:MainView(studio:studio,keys:studio.keys))
+                content.sizingOptions = [.preferredContentSize,.minSize,.maxSize]
+                let window = NSWindow(contentViewController:content)
+                window.isReleasedWhenClosed = false
+                window.styleMask = [.titled,.closable,.miniaturizable]
+                studio.present = {
+                    window.setContentSize(content.view.fittingSize)
+                    window.orderFrontRegardless()
+                    window.displayIfNeeded()
+                }
+                studio.dismiss = { window.orderOut(nil) }
+                studio.setup()
+                studio.present?()
+                try await Task.sleep(nanoseconds:200_000_000)
+                let directory = URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true)
+                for i in 1...4 {
+                    try await studio.exerciseStop(in:directory,cycle:i)
+                    precondition(window.isVisible && window.contentView!.bounds.height > 300)
+                    studio.setup()
+                    try await Task.sleep(nanoseconds:150_000_000)
+                    precondition(studio.phase == .setup && studio.video == nil && studio.file == nil)
+                }
+                print("PASS four stop > preview > playback > setup cycles (including stop while paused)")
+                fflush(stdout)
+                NSApp.terminate(nil)
+            } catch { print("FAIL",error); exit(1) }
+        }
+    }
+}

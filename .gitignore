@@ -1,0 +1,51 @@
+# Publish only the code, shared build files and artwork for this app.
+/*
+!/.gitignore
+!/README.md
+!/Sources/
+/Sources/*
+!/Sources/*.swift
+!/Tests/
+/Tests/*
+!/Tests/*.swift
+!/Tests/Geometry/
+/Tests/Geometry/*
+!/Tests/Geometry/*.swift
+!/Tools/
+/Tools/*
+!/Tools/*.sh
+!/Tools/*.swift
+!/Resources/
+/Resources/*
+!/Resources/Info.plist
+!/Resources/AppIcon.png
+!/Resources/AppIcon.icns
+!/Resources/AppIcon.iconset/
+/Resources/AppIcon.iconset/*
+!/Resources/AppIcon.iconset/icon_*.png
+!/Bubble Recorder.xcodeproj/
+/Bubble Recorder.xcodeproj/*
+!/Bubble Recorder.xcodeproj/project.pbxproj
+!/Bubble Recorder.xcodeproj/xcshareddata/
+/Bubble Recorder.xcodeproj/xcshareddata/*
+!/Bubble Recorder.xcodeproj/xcshareddata/xcschemes/
+/Bubble Recorder.xcodeproj/xcshareddata/xcschemes/*
+!/Bubble Recorder.xcodeproj/xcshareddata/xcschemes/Bubble Recorder.xcscheme
+
+# Local build products, recordings, private scripts and test captures
+.DS_Store
+.build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.app
+*.mov
+*.mp4
+*.m4a
+*.aiff
+*.wav
+*.txt
+*.pdf
+.env*
+/Tests/Evidence/
+/Bubble Recordings/
