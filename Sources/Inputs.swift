@@ -83,7 +83,8 @@ final class Inputs: NSObject, SCStreamOutput, SCStreamDelegate {
             source.session.startRunning()
             guard source.session.isRunning else {
                 source.stop()
-                throw InputError("Could not start \(source.name). Check permissions and device availability.")
+                throw InputError(L("Could not start \(source.name). Check permissions and device availability.",
+                                   "无法启动“\(source.name)”。请检查设备是否可用，以及是否已授权。"))
             }
             return source
         } catch {
@@ -100,13 +101,14 @@ final class Inputs: NSObject, SCStreamOutput, SCStreamDelegate {
                      cursor: Bool, systemAudio: Bool, promptWindow: CGWindowID? = nil,
                      testStage: (id: CGWindowID, pid: pid_t)? = nil) async throws {
         let token = try lock.withLock { () throws -> Int in
-            guard current == nil else { throw InputError("A display capture is already running.") }
+            guard current == nil else { throw InputError(L("A display capture is already running.", "屏幕录制已在进行中。")) }
             generation += 1
             return generation
         }
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         guard let screen = content.displays.first(where: { $0.displayID == display }) else {
-            throw InputError("The selected display is no longer available. Choose another display.")
+            throw InputError(L("The selected display is no longer available. Choose another display.",
+                               "所选显示器已不可用。请选择其他显示器。"))
         }
         // Exclude the *owner* of the prompter plus all recorder instances. This
         // protects the editor, controls and windows shown after startCapture as well.
@@ -132,7 +134,7 @@ final class Inputs: NSObject, SCStreamOutput, SCStreamDelegate {
                   stage.owningApplication?.processID == testStage.pid,
                   !excluded.contains(testStage.pid), stage.isOnScreen,
                   stage.frame.width >= CGFloat(screen.width)-2, stage.frame.height >= CGFloat(screen.height)-2
-            else { throw InputError("The local test background is unavailable. Capture cancelled.") }
+            else { throw InputError(L("The local test background is unavailable. Capture cancelled.", "本机测试背景不可用，已取消录制。")) }
             print("Excluded prompter",promptWindow ?? 0,"local owner",getpid(),"protected processes",privateApps.count)
         }
         let filter = SCContentFilter(display:screen, excludingApplications:privateApps, exceptingWindows:[])
@@ -210,15 +212,16 @@ final class Inputs: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        report("Display capture stopped. \(error.localizedDescription)", for: stream)
+        report(L("Display capture stopped. ", "屏幕录制已停止。") + error.localizedDescription, for: stream)
     }
 
     func userDidStopStream(_ stream: SCStream) {
-        report("Display capture was stopped in Control Center.", for: stream)
+        report(L("Display capture was stopped in Control Center.", "已从控制中心停止屏幕录制。"), for: stream)
     }
 
     func outputVideoEffectDidStart(for stream: SCStream) {
-        report("Turn off macOS Presenter Overlay to avoid recording the camera twice.", for: stream)
+        report(L("Turn off macOS Presenter Overlay to avoid recording the camera twice.",
+                 "请关闭 macOS 的“演讲者前置”功能，避免摄像头画面重复出现。"), for: stream)
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -248,25 +251,31 @@ private final class DeviceSource: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private var observers = [NSObjectProtocol]()
 
     init(id: String, media: AVMediaType) throws {
-        let kind = media == .video ? "Camera" : "Microphone"
+        // Resolve the UI language when reporting each error, even if the device
+        // was already connected when the user switched languages.
+        let (kind, chineseKind) = media == .video ? ("Camera", "摄像头") : ("Microphone", "麦克风")
+        func disconnected() -> String {
+            L("\(kind) disconnected. Please select a connected device.", "\(chineseKind)已断开连接。请选择已连接的设备。")
+        }
         guard AVCaptureDevice.authorizationStatus(for: media) == .authorized else {
-            throw InputError("\(kind) access is unavailable. Check Privacy & Security in System Settings.")
+            throw InputError(L("\(kind) access is unavailable. Check Privacy & Security in System Settings.",
+                               "无法访问\(chineseKind)。请在“系统设置”中的“隐私与安全性”里检查权限。"))
         }
         guard let device = AVCaptureDevice(uniqueID: id), device.isConnected, device.hasMediaType(media) else {
-            throw InputError("\(kind) disconnected. Please select a connected device.")
+            throw InputError(disconnected())
         }
         self.id = id
         self.name = device.localizedName
         super.init()
         let input = try AVCaptureDeviceInput(device: device)
-        guard session.canAddInput(input) else { throw InputError("Could not connect to \(name).") }
+        guard session.canAddInput(input) else { throw InputError(L("Could not connect to \(name).", "无法连接到“\(name)”。")) }
         session.addInput(input)
         let queue = DispatchQueue(label: "bubble.\(media.rawValue)", qos: .userInitiated)
         if media == .video {
             if session.canSetSessionPreset(.hd1280x720) { session.sessionPreset = .hd1280x720 }
             let output = AVCaptureVideoDataOutput()
             output.alwaysDiscardsLateVideoFrames = true
-            guard session.canAddOutput(output) else { throw InputError("No video output on \(name).") }
+            guard session.canAddOutput(output) else { throw InputError(L("No video output on \(name).", "“\(name)”没有视频输出。")) }
             session.addOutput(output)
             output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
             if let connection = output.connection(with: .video), connection.isVideoMirroringSupported {
@@ -288,7 +297,7 @@ private final class DeviceSource: NSObject, AVCaptureVideoDataOutputSampleBuffer
         } else {
             let output = AVCaptureAudioDataOutput()
             // The hardware may be mono, stereo, 44.1 or 48 kHz. AudioMixer owns conversion.
-            guard session.canAddOutput(output) else { throw InputError("No audio output on \(name).") }
+            guard session.canAddOutput(output) else { throw InputError(L("No audio output on \(name).", "“\(name)”没有音频输出。")) }
             session.addOutput(output)
             output.setSampleBufferDelegate(self, queue: queue)
         }
@@ -296,16 +305,16 @@ private final class DeviceSource: NSObject, AVCaptureVideoDataOutputSampleBuffer
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: .AVCaptureDeviceWasDisconnected,
                                              object: device, queue: nil) { [weak self] _ in
-            self?.failed?("\(kind) disconnected. Please select a connected device.")
+            self?.failed?(disconnected())
         })
         observers.append(center.addObserver(forName: .AVCaptureSessionWasInterrupted,
                                              object: session, queue: nil) { [weak self] _ in
-            self?.failed?("\(kind) capture was interrupted.")
+            self?.failed?(L("\(kind) capture was interrupted.", "\(chineseKind)采集已中断。"))
         })
         observers.append(center.addObserver(forName: .AVCaptureSessionRuntimeError,
                                              object: session, queue: nil) { [weak self] notice in
             let detail = (notice.userInfo?[AVCaptureSessionErrorKey] as? Error)?.localizedDescription
-            self?.failed?("\(kind) capture failed. \(detail ?? "")")
+            self?.failed?(L("\(kind) capture failed. ", "\(chineseKind)采集失败。") + (detail ?? ""))
         })
     }
 

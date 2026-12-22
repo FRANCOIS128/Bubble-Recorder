@@ -24,7 +24,7 @@ final class ScriptLibrary: ObservableObject {
             if !trimmed.isEmpty { return String(trimmed.prefix(60)) }
             let line = text.prefix(160).split(whereSeparator: \.isNewline).first
             let excerpt = line?.trimmingCharacters(in: .whitespaces) ?? ""
-            return excerpt.isEmpty ? "Untitled script" : String(excerpt.prefix(45))
+            return excerpt.isEmpty ? L("Untitled script", "未命名讲稿") : String(excerpt.prefix(45))
         }
     }
 
@@ -35,6 +35,24 @@ final class ScriptLibrary: ObservableObject {
         let documents: [Document]
     }
 
+    private enum StorageIssue {
+        case read, write, conflict
+
+        var message: String {
+            switch self {
+            case .read:
+                return L("Couldn’t open your script library. The original file is unchanged.",
+                         "无法打开讲稿库，原文件未更改。")
+            case .write:
+                return L("Not saved. Check disk space and folder access, then retry.",
+                         "保存失败。请检查磁盘空间和文件夹访问权限，然后重试。")
+            case .conflict:
+                return L("Scripts changed in another window. Copy your edits before reopening.",
+                         "其他窗口已修改讲稿。请复制当前内容，再重新打开讲稿库。")
+            }
+        }
+    }
+
     static var defaultDirectory: URL {
         URL.applicationSupportDirectory
             .appending(path: "Bubble Recorder/Scripts", directoryHint: .isDirectory)
@@ -43,7 +61,8 @@ final class ScriptLibrary: ObservableObject {
     @Published private(set) var documents: [Document]
     @Published private var index = 0
     @Published private(set) var saving = false
-    @Published private(set) var saveError: String?
+    @Published private var issue: StorageIssue?
+    var saveError: String? { issue?.message }
     var current: Document { documents[index] }
     var temporary: Bool { storage == nil }
     var canRetry: Bool { storage?.blocked == false }
@@ -66,7 +85,7 @@ final class ScriptLibrary: ObservableObject {
             }
         } catch {
             storage?.blocked = true
-            saveError = "Couldn’t open your script library. The original file is unchanged."
+            issue = .read
         }
     }
 
@@ -167,7 +186,7 @@ final class ScriptLibrary: ObservableObject {
                 let error = storage.write(snapshot)
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.change == revision else { return }
-                    self.saveError = error
+                    self.issue = error
                     self.saving = false
                 }
             }
@@ -176,15 +195,15 @@ final class ScriptLibrary: ObservableObject {
 
     /// Drain previous writes and persist the last keystroke before closing or quitting.
     @discardableResult func flush() -> Bool {
-        guard let storage, !storage.blocked, saving || saveError != nil else { return saveError == nil }
+        guard let storage, !storage.blocked, saving || issue != nil else { return issue == nil }
         debounce?.cancel()
         saveDeadline = nil
         change += 1
         let snapshot = Archive(selected: current.id, documents: documents)
-        saveError = storage.queue.sync { storage.write(snapshot) }
+        issue = storage.queue.sync { storage.write(snapshot) }
         saving = false
         coalescing = false
-        return saveError == nil
+        return issue == nil
     }
 
     private final class Storage {
@@ -209,10 +228,9 @@ final class ScriptLibrary: ObservableObject {
             } catch CocoaError.fileReadNoSuchFile { return nil }
         }
 
-        func write(_ archive: Archive) -> String? {
-            let failure = "Not saved. Check disk space and folder access, then retry."
+        func write(_ archive: Archive) -> StorageIssue? {
             let files = FileManager.default
-            var result: String?
+            var result: StorageIssue?
             var coordinationError: NSError?
             do {
                 try files.createDirectory(at: directory, withIntermediateDirectories: true,
@@ -222,16 +240,16 @@ final class ScriptLibrary: ObservableObject {
                 NSFileCoordinator().coordinate(writingItemAt: file, options: .forReplacing, error: &coordinationError) { url in
                     do {
                         guard try self.decode(url)?.generation == self.generation else {
-                            result = "Scripts changed in another window. Copy your edits before reopening."
+                            result = .conflict
                             return
                         }
                         try data.write(to: url, options: .atomic)
                         self.generation = archive.generation
                         try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-                    } catch { result = failure }
+                    } catch { result = .write }
                 }
-            } catch { return failure }
-            return coordinationError == nil ? result : failure
+            } catch { return .write }
+            return coordinationError == nil ? result : .write
         }
     }
 }

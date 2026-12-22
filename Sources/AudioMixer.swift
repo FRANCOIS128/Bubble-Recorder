@@ -145,11 +145,13 @@ final class AudioMixer {
         let lane = microphone ? voice : system
         guard let source = Self.unpack(sample),
               let converted = lane.convert(source, start: start) else {
-            failure = microphone ? "Could not convert microphone audio." : "Could not convert system audio."
+            failure = microphone ? L("Could not convert microphone audio.", "无法转换麦克风的音频格式。")
+                                 : L("Could not convert system audio.", "无法转换系统声音的音频格式。")
             return
         }
         guard start + Int(converted.frameLength) <= cursor + Self.capacity else {
-            failure = "The audio writer fell more than six seconds behind the capture clock."
+            failure = L("The audio writer fell more than six seconds behind the capture clock.",
+                        "音频写入比采集进度落后了 6 秒以上。")
             return
         }
         lane.store(converted, at: start, cursor: cursor)
@@ -163,7 +165,7 @@ final class AudioMixer {
         while cursor < until, input.isReadyForMoreMediaData {
             let frames = min(2048, until - cursor)
             guard let buffer = mixedBuffer(frames: frames), input.append(buffer) else {
-                failure = "Could not write the audio track."
+                failure = L("Could not write the audio track.", "无法写入音轨。")
                 return
             }
             cursor += frames

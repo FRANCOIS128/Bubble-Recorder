@@ -2,6 +2,13 @@ import SwiftUI
 import AVKit
 
 private let red = Color(red:0.89,green:0.135,blue:0.205)
+
+private extension View {
+    func iconHelp(_ title: String) -> some View {
+        self.help(title).accessibilityLabel(title)
+    }
+}
+
 private struct RecordButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size:14,weight:.semibold))
@@ -14,6 +21,7 @@ private struct RecordButton: ButtonStyle {
     }
 }
 private struct MicMeter: View {
+    @ObservedObject private var language = LanguageSettings.shared
     let level: Float
     var body: some View {
         HStack(spacing:2) {
@@ -22,11 +30,12 @@ private struct MicMeter: View {
                 Capsule().fill(lit ? (i > 13 ? Color.orange : Color.green) : Color.secondary.opacity(0.22))
                     .frame(width:3,height:9)
             }
-        }.accessibilityLabel("Microphone level").accessibilityValue("\(Int(level*100)) percent")
+        }.accessibilityLabel(L("Microphone level", "麦克风音量")).accessibilityValue(L("\(Int(level*100)) percent", "百分之\(Int(level*100))"))
     }
 }
 
 struct MainView: View {
+    @ObservedObject private var language = LanguageSettings.shared
     @ObservedObject var studio: Studio
     // Keep AppKit out of the SwiftUI / AVPlayerView constraint feedback loop
     // when switching between setup, exporting and preview on macOS.
@@ -48,13 +57,13 @@ struct MainView: View {
                     cameraColumn.frame(width:218)
                     if let warning = studio.preflightWarning {
                         VStack(alignment:.leading,spacing:14) {
-                            Label("Before recording",systemImage:"exclamationmark.triangle.fill")
+                            Label(L("Before recording", "录制前提醒"),systemImage:"exclamationmark.triangle.fill")
                                 .font(.headline).foregroundStyle(.orange)
                             Text(warning).fixedSize(horizontal:false,vertical:true)
                             if s.wantsMic {
                                 Divider()
                                 HStack {
-                                    Text(s.muted ? "Muted" : "Microphone").font(.callout)
+                                    Text(s.muted ? L("Muted", "已静音") : L("Microphone", "麦克风")).font(.callout)
                                     Spacer()
                                     MicMeter(level:s.level)
                                 }
@@ -65,12 +74,12 @@ struct MainView: View {
                 Divider()
                 if studio.preflightWarning != nil {
                     HStack {
-                        Button("Back to Setup") { s.resolveCheck(false) }.keyboardShortcut(.cancelAction)
+                        Button(L("Back to Setup", "返回设置")) { s.resolveCheck(false) }.keyboardShortcut(.cancelAction)
                         Spacer()
                         if s.wantsMic && s.muted {
-                            Button("Unmute & Record") { s.muted = false; s.resolveCheck(true) }
+                            Button(L("Unmute & Record", "取消静音并录制")) { s.muted = false; s.resolveCheck(true) }
                         }
-                        Button("Record Anyway") { s.resolveCheck(true) }.buttonStyle(.borderedProminent)
+                        Button(L("Record Anyway", "仍然录制")) { s.resolveCheck(true) }.buttonStyle(.borderedProminent)
                     }.frame(height:44).padding(.horizontal,22).padding(.vertical,17)
                 } else {
                     footer.padding(.horizontal,22).padding(.vertical,17)
@@ -82,9 +91,9 @@ struct MainView: View {
         .background(.regularMaterial)
         .alert("Bubble Recorder",isPresented:Binding(get:{s.issue != nil},set:{ if !$0 { s.issue = nil } })) {
             if let permission = s.permission {
-                Button("Open System Settings") { permission.settings(); s.permission = nil }
+                Button(L("Open System Settings", "打开系统设置")) { permission.settings(); s.permission = nil }
             }
-            Button("OK",role:.cancel) { s.permission = nil }
+            Button(L("OK", "好"),role:.cancel) { s.permission = nil }
         } message: { Text(s.issue ?? "") }
     }
 
@@ -95,15 +104,17 @@ struct MainView: View {
             PromptButton(studio:s,prompt:s.prompt)
             Button { checks.toggle() } label: {
                 Image(systemName:"checklist")
-            }.help("Recording check").accessibilityLabel("Recording check")
+            }.iconHelp(L("Recording check", "录制前检查"))
                 .disabled(!s.canChange)
                 .popover(isPresented:$checks) { CheckView(studio:s) }
             Button { shortcuts.toggle() } label: {
                 Image(systemName:keys.problem == nil ? "keyboard" : "exclamationmark.triangle")
                     .foregroundStyle(keys.problem == nil ? Color.secondary : .orange)
-            }.help("Global shortcuts").popover(isPresented:$shortcuts) { ShortcutSettings(keys:keys) }
+            }.iconHelp(L("Global shortcuts", "全局快捷键"))
+                .popover(isPresented:$shortcuts) { ShortcutSettings(keys:keys) }
+            LanguagePicker()
             Button { options.toggle() } label: { Image(systemName:"slider.horizontal.3") }
-                .help("Recording settings")
+                .iconHelp(L("Recording settings", "录制设置"))
                 .popover(isPresented:$options) { Settings(studio:s,close:{options=false}) }
         }.buttonStyle(.plain).font(.system(size:16,weight:.medium))
             .padding(.horizontal,23).padding(.top,5).padding(.bottom,19)
@@ -117,7 +128,7 @@ struct MainView: View {
                     CameraPreview(controller:s.bubble,style:s.style).frame(width:158,height:158)
                         .opacity(s.style.visible ? 1 : 0.32)
                     if !s.style.visible {
-                        Label("Hidden",systemImage:"eye.slash").fontWeight(.medium)
+                        Label(L("Hidden", "已隐藏"),systemImage:"eye.slash").fontWeight(.medium)
                             .padding(8).background(.black.opacity(0.6),in:Capsule())
                     }
                 } else {
@@ -127,12 +138,13 @@ struct MainView: View {
                         Image(systemName:s.wantsCamera ? "person.crop.circle" : "video.slash")
                             .font(.system(size:40,weight:.light)).foregroundStyle(.white.opacity(0.66))
                         if s.wantsCamera && !s.cameraGranted {
-                            Button("Enable Camera") { Task { await s.request(.camera) } }
+                            Button(L("Enable Camera", "启用摄像头")) { Task { await s.request(.camera) } }
                                 .buttonStyle(.plain).font(.system(size:12,weight:.medium))
                                 .padding(.horizontal,12).padding(.vertical,6)
                                 .background(.white.opacity(0.15),in:Capsule())
                         } else {
-                            Text(!s.wantsCamera ? "Camera off" : s.cameras.isEmpty ? "No camera" : "Connecting…")
+                            Text(!s.wantsCamera ? L("Camera off", "摄像头已关闭") :
+                                s.cameras.isEmpty ? L("No camera", "未找到摄像头") : L("Connecting…", "正在连接…"))
                                 .font(.caption).foregroundStyle(.white.opacity(0.77))
                         }
                     }
@@ -141,12 +153,14 @@ struct MainView: View {
                     HStack {
                         Circle().fill(s.cameraReady && s.style.visible ? Color.green : .white.opacity(0.4))
                             .frame(width:6,height:6)
-                        Text("PREVIEW").font(.system(size:10,weight:.semibold)).tracking(1.1)
+                        Text(L("PREVIEW", "预览")).font(.system(size:10,weight:.semibold)).tracking(1.1)
                             .foregroundStyle(.white.opacity(0.7))
                         Spacer()
                         Button { s.action(2) } label: {
                             Image(systemName:s.style.visible ? "eye" : "eye.slash").frame(width:24,height:18)
-                        }.disabled(!s.wantsCamera).help("Show or hide the floating camera")
+                        }.disabled(!s.wantsCamera)
+                            .iconHelp(s.style.visible ? L("Hide floating camera", "隐藏摄像头气泡") :
+                                                        L("Show floating camera", "显示摄像头气泡"))
                     }
                     Spacer()
                     HStack(spacing:22) {
@@ -157,7 +171,8 @@ struct MainView: View {
                                         .frame(width:22,height:15)
                                     Circle().fill(.white).frame(width:5,height:5).padding(2.4)
                                 }.frame(width:24,height:20).contentShape(Rectangle())
-                            }.help(["Top left","Top right","Bottom left","Bottom right"][i])
+                            }.iconHelp([L("Top left", "左上角"), L("Top right", "右上角"),
+                                       L("Bottom left", "左下角"), L("Bottom right", "右下角")][i])
                         }
                     }
                 }.buttonStyle(.plain).padding(13)
@@ -165,7 +180,7 @@ struct MainView: View {
             Button { editingBubble.toggle() } label: {
                 HStack(spacing:7) {
                     Image(systemName:"circle.dotted")
-                    Text("Camera Bubble").fontWeight(.medium)
+                    Text(L("Camera Bubble", "摄像头气泡")).fontWeight(.medium)
                     Spacer()
                     Text("\(Int(s.style.diameter)) pt").foregroundStyle(.secondary).monospacedDigit()
                     Image(systemName:"chevron.down").font(.caption).foregroundStyle(.secondary)
@@ -184,49 +199,49 @@ struct MainView: View {
     }
     private var deviceColumn: some View {
         VStack(spacing:0) {
-            row("display","Display") {
-                Picker("Display",selection:$studio.display) {
+            row("display",L("Display", "显示器")) {
+                Picker(L("Display", "显示器"),selection:$studio.display) {
                     ForEach(s.screens,id:\.displayID) { screen in
                         Text(screen.localizedName).tag(screen.displayID)
                     }
                 }.labelsHidden().frame(maxWidth:192)
             }
             Divider()
-            row("video","Camera") {
-                Picker("Camera",selection:$studio.camera) {
-                    if s.camera.isEmpty { Text("Default camera").tag("") }
+            row("video",L("Camera", "摄像头")) {
+                Picker(L("Camera", "摄像头"),selection:$studio.camera) {
+                    if s.camera.isEmpty { Text(L("Default camera", "默认摄像头")).tag("") }
                     ForEach(s.cameras,id:\.uniqueID) { Text($0.localizedName).tag($0.uniqueID) }
-                    Divider(); Text("Off").tag("off")
+                    Divider(); Text(L("Off", "关闭")).tag("off")
                 }.labelsHidden().frame(maxWidth:192)
             }
             Divider()
-            row("mic","Microphone") {
-                Picker("Microphone",selection:$studio.mic) {
-                    if s.mic.isEmpty { Text("Default input").tag("") }
+            row("mic",L("Microphone", "麦克风")) {
+                Picker(L("Microphone", "麦克风"),selection:$studio.mic) {
+                    if s.mic.isEmpty { Text(L("Default input", "默认输入")).tag("") }
                     ForEach(s.mics,id:\.uniqueID) { Text($0.localizedName).tag($0.uniqueID) }
-                    Divider(); Text("Off").tag("off")
+                    Divider(); Text(L("Off", "关闭")).tag("off")
                 }.labelsHidden().frame(maxWidth:192)
             }
             HStack {
                 if s.wantsMic && !s.micGranted {
-                    Button("Enable Microphone") { Task { await s.request(.microphone) } }.buttonStyle(.link)
+                    Button(L("Enable Microphone", "启用麦克风")) { Task { await s.request(.microphone) } }.buttonStyle(.link)
                 } else {
                     Button { s.action(3) } label: {
-                        Label(s.muted ? "Unmute" : "Mute",systemImage:s.muted ? "mic.slash.fill" : "mic")
+                        Label(s.muted ? L("Unmute", "取消静音") : L("Mute", "静音"),systemImage:s.muted ? "mic.slash.fill" : "mic")
                     }.buttonStyle(.plain).disabled(!s.wantsMic)
                 }
                 Spacer()
                 MicMeter(level:s.muted ? 0 : s.level)
             }.font(.caption).foregroundStyle(.secondary).padding(.leading,28).padding(.bottom,12)
             Divider()
-            row("speaker.wave.2","System Audio") {
-                Toggle("Record system audio",isOn:$studio.system).labelsHidden().toggleStyle(.switch).controlSize(.small)
+            row("speaker.wave.2",L("System Audio", "系统声音")) {
+                Toggle(L("Record system audio", "录制系统声音"),isOn:$studio.system).labelsHidden().toggleStyle(.switch).controlSize(.small)
             }
             Divider()
-            row("rectangle.inset.filled","Quality") {
-                Picker("Quality",selection:$studio.native) {
+            row("rectangle.inset.filled",L("Quality", "画质")) {
+                Picker(L("Quality", "画质"),selection:$studio.native) {
                     Text("1080p").tag(false)
-                    Text("Original").tag(true)
+                    Text(L("Original", "原始分辨率")).tag(true)
                 }.pickerStyle(.segmented).labelsHidden().frame(width:178)
             }
             if let size = s.size {
@@ -240,24 +255,24 @@ struct MainView: View {
         HStack(spacing:17) {
             if s.recording {
                 Text(s.timeText).font(.system(size:18,weight:.medium,design:.rounded)).monospacedDigit()
-                Button(s.phase == .paused ? "Resume" : "Pause") { s.pause() }
+                Button(s.phase == .paused ? L("Resume", "继续") : L("Pause", "暂停")) { s.pause() }
                 if s.canUndoRetake {
-                    Button("Undo") { s.undoRetake() }.help("Undo retake")
+                    Button(L("Undo", "撤销")) { s.undoRetake() }.help(L("Undo retake", "撤销重录"))
                 } else {
                     Button { s.retake(s.retakeSeconds) } label: {
                         Image(systemName:"gobackward.\(s.retakeSeconds)")
-                    }.help("Retake the last \(s.retakeSeconds) seconds")
+                    }.iconHelp(L("Retake the last \(s.retakeSeconds) seconds", "重录最近 \(s.retakeSeconds) 秒"))
                 }
             } else {
                 Button { s.countdown.toggle() } label: {
-                    Label("3 sec",systemImage:"timer").foregroundStyle(s.countdown ? Color.primary : .secondary)
+                    Label(L("3 sec", "3 秒"),systemImage:"timer").foregroundStyle(s.countdown ? Color.primary : .secondary)
                         .strikethrough(!s.countdown)
-                }.buttonStyle(.plain).help("Three-second countdown").disabled(!s.canChange)
+                }.buttonStyle(.plain).help(L("Three-second countdown", "3 秒倒计时")).disabled(!s.canChange)
                 Divider().frame(height:16)
                 Button { goal.toggle() } label: {
-                    Label(s.target == 0 ? "No target" : durationText(s.target),systemImage:"flag")
+                    Label(s.target == 0 ? L("No target", "未设目标") : durationText(s.target),systemImage:"flag")
                         .monospacedDigit()
-                }.buttonStyle(.plain).help("Target duration").disabled(!s.canChange)
+                }.buttonStyle(.plain).help(L("Target duration", "目标时长")).disabled(!s.canChange)
                     .popover(isPresented:$goal) { GoalPicker(studio:s) }
             }
             Spacer(minLength:0)
@@ -276,81 +291,94 @@ struct MainView: View {
 }
 
 private struct BubbleEditor: View {
+    @ObservedObject private var language = LanguageSettings.shared
     @ObservedObject var studio: Studio
     var body: some View {
         VStack(alignment:.leading,spacing:15) {
-            Text("Camera Bubble").font(.headline)
+            Text(L("Camera Bubble", "摄像头气泡")).font(.headline)
             HStack {
                 ForEach([120,176,240],id:\.self) { size in
                     Button { studio.style.diameter = CGFloat(size) } label: {
-                        Text(size == 120 ? "Small" : size == 176 ? "Medium" : "Large").frame(maxWidth:.infinity)
+                        Text(size == 120 ? L("Small", "小") : size == 176 ? L("Medium", "中") : L("Large", "大")).frame(maxWidth:.infinity)
                     }.buttonStyle(.bordered).tint(studio.style.diameter == CGFloat(size) ? .accentColor : nil)
                 }
             }
             HStack {
                 Slider(value:$studio.style.diameter,in:80...400,step:1)
+                    .accessibilityLabel(L("Bubble size", "气泡大小"))
                 Text("\(Int(studio.style.diameter)) pt").monospacedDigit().frame(width:48)
             }
             Divider()
             HStack {
-                ColorPicker("Border",selection:Binding(get:{Color(nsColor:studio.style.color)},
+                ColorPicker(L("Border", "边框"),selection:Binding(get:{Color(nsColor:studio.style.color)},
                     set:{studio.style.color = NSColor($0)}),supportsOpacity:false)
                 Slider(value:$studio.style.border,in:0...12,step:0.5)
+                    .accessibilityLabel(L("Border width", "边框粗细"))
                 Text(String(format:"%.1f",studio.style.border)).monospacedDigit().frame(width:30)
             }
-            Toggle("Mirror horizontally",isOn:$studio.style.mirror)
-            Toggle("Shadow",isOn:$studio.style.shadow)
-            Toggle("Move away from pointer while recording",isOn:$studio.avoidPointer)
+            Toggle(L("Mirror horizontally", "水平镜像"),isOn:$studio.style.mirror)
+            Toggle(L("Shadow", "阴影"),isOn:$studio.style.shadow)
+            Toggle(L("Move away from pointer while recording", "录制时自动避开鼠标指针"),isOn:$studio.avoidPointer)
             if studio.avoidPointer {
-                Text("Hold Option as you approach to drag or resize the camera.")
+                Text(L("Hold Option as you approach to drag or resize the camera.", "先按住 Option 再移近气泡，即可拖动或缩放。"))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
-            Toggle("Show floating camera",isOn:$studio.style.visible)
-            Text("Drag to move. Scroll to resize. Hold Option when releasing to skip corner snapping.")
+            Toggle(L("Show floating camera", "显示摄像头气泡"),isOn:$studio.style.visible)
+            Text(L("Drag to move. Scroll to resize. Hold Option when releasing to skip corner snapping.",
+                   "拖动气泡可移动，滚动可缩放。松开鼠标时按住 Option 可避免吸附到屏幕四角。"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
         }.frame(width:276).padding(18)
     }
 }
 
 private struct GoalPicker: View {
+    @ObservedObject private var language = LanguageSettings.shared
     @ObservedObject var studio: Studio
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
-            Text("Target Duration").font(.headline)
+            Text(L("Target Duration", "目标时长")).font(.headline)
             HStack {
                 ForEach([0,300,600,900],id:\.self) { time in
-                    Button(time == 0 ? "Off" : "\(time/60) min") { studio.target = time }
+                    Button(time == 0 ? L("Off", "关闭") : L("\(time/60) min", "\(time/60) 分钟")) { studio.target = time }
                 }
-            }
-            Stepper("Target   " + durationText(studio.target), value:$studio.target,in:0...359940,step:10)
+            }.controlSize(.small)
+            Stepper(L("Target", "目标") + "   " + durationText(studio.target), value:$studio.target,in:0...359940,step:10)
                 .monospacedDigit()
-            Text("A quiet reminder appears at 30 and 10 seconds left. Recording continues past the target.")
+            Text(L("A quiet reminder appears at 30 and 10 seconds left. Recording continues past the target.",
+                   "剩余 30 秒和 10 秒时会显示提醒。达到目标时长后仍会继续录制。"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
         }.frame(width:262).padding(18)
     }
 }
 
 private struct CheckView: View {
+    @ObservedObject private var language = LanguageSettings.shared
     @ObservedObject var studio: Studio
     @State private var free: Int64?
     @State private var recentSignal = false
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
-            Text("Recording Check").font(.headline)
-            status("Screen",studio.screenGranted && studio.screen != nil ? "Allowed" : "Check access",
-                   studio.screenGranted && studio.screen != nil)
-            status("Camera",studio.wantsCamera ? (studio.cameraReady ? "Live" : "Check input") : "Off",
-                   !studio.wantsCamera || studio.cameraReady)
+            Text(L("Recording Check", "录制前检查")).font(.headline)
+            let displayReady = studio.screenGranted && studio.screen != nil
+            status(L("Screen", "屏幕"),displayReady ? L("Allowed", "已授权") : L("Check access", "检查权限"),displayReady)
+            let camera = !studio.wantsCamera ? L("Off", "关闭") :
+                studio.cameraReady ? L("Live", "画面正常") : L("Check input", "检查输入")
+            status(L("Camera", "摄像头"),camera,!studio.wantsCamera || studio.cameraReady)
             let heard = studio.micReady && !studio.muted && recentSignal
-            status("Microphone",!studio.wantsMic ? "Off" : studio.muted ? "Muted" : !studio.micReady ? "Check input" :
-                   heard ? "Signal detected" : "Speak to test", !studio.wantsMic || heard)
+            let microphone = !studio.wantsMic ? L("Off", "关闭") :
+                studio.muted ? L("Muted", "已静音") :
+                !studio.micReady ? L("Check input", "检查输入") :
+                heard ? L("Signal detected", "已检测到声音") : L("Speak to test", "请说话测试")
+            status(L("Microphone", "麦克风"),microphone,!studio.wantsMic || heard)
             if studio.wantsMic { MicMeter(level:studio.level) }
             if let free, let size = studio.size {
                 let ok = CaptureCheck.storage(free:free,bitrate:size.videoBitrate,target:studio.target) == .ready
-                status("Storage",ByteCountFormatter.string(fromByteCount:free,countStyle:.file) + " free",ok)
-            } else { status("Storage","Check on start",false) }
+                let available = ByteCountFormatter.string(fromByteCount:free,countStyle:.file)
+                status(L("Storage", "存储空间"),L("\(available) free", "可用 \(available)"),ok)
+            } else { status(L("Storage", "存储空间"),L("Check on start", "开始录制时检查"),false) }
             Divider()
-            Text("Start Recording checks live display frames, selected devices and space for your recording and retakes.")
+            Text(L("Start Recording checks live display frames, selected devices and space for your recording and retakes.",
+                   "开始录制时会检查屏幕画面、所选设备和录制及重录所需的存储空间。"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
         }.padding(18).frame(width:310)
         .onAppear {
@@ -375,37 +403,39 @@ private struct CheckView: View {
 }
 
 private struct Settings: View {
+    @ObservedObject private var language = LanguageSettings.shared
     @ObservedObject var studio: Studio
     let close: () -> Void
     var body: some View {
         VStack(alignment:.leading,spacing:13) {
-            Text("Recording").font(.headline)
-            Toggle("Include pointer",isOn:$studio.cursor).disabled(!studio.canChange)
-            Toggle("3-second countdown",isOn:$studio.countdown).disabled(!studio.canChange)
-            Toggle("Show floating controls",isOn:$studio.showHUD)
+            Text(L("Recording", "录制设置")).font(.headline)
+            Toggle(L("Include pointer", "录制鼠标指针"),isOn:$studio.cursor).disabled(!studio.canChange)
+            Toggle(L("3-second countdown", "3 秒倒计时"),isOn:$studio.countdown).disabled(!studio.canChange)
+            Toggle(L("Show floating controls", "显示悬浮控制条"),isOn:$studio.showHUD)
             HStack {
-                Text("Retake")
+                Text(L("Retake", "重录"))
                 Spacer()
-                Picker("Retake interval",selection:$studio.retakeSeconds) {
-                    ForEach([5,10,15],id:\.self) { Text("\($0)s").tag($0) }
+                Picker(L("Retake interval", "重录时长"),selection:$studio.retakeSeconds) {
+                    ForEach([5,10,15],id:\.self) { Text(L("\($0)s", "\($0) 秒")).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden().frame(width:166)
             }
-            Text("\(studio.keys.label(6)) pauses and rewinds. Resume when ready. Unedited takes stay in Original Takes.")
+            Text(L("\(studio.keys.label(6)) pauses and rewinds. Resume when ready. Unedited takes stay in Original Takes.",
+                   "按 \(studio.keys.label(6)) 暂停并回退，准备好后再继续。原片保存在 Original Takes 文件夹中。"))
                 .fixedSize(horizontal:false,vertical:true).font(.caption).foregroundStyle(.secondary)
             Divider()
-            Text("Save to").font(.headline)
+            Text(L("Save to", "保存位置")).font(.headline)
             Text(studio.output.path(percentEncoded:false)).lineLimit(2).truncationMode(.middle)
                 .foregroundStyle(.secondary).font(.caption)
             HStack {
-                Button("Choose Folder…") { close(); studio.chooseFolder() }
-                Button("Recover Video…") { close(); studio.recover() }
+                Button(L("Choose Folder…", "选择文件夹…")) { close(); studio.chooseFolder() }
+                Button(L("Recover Video…", "恢复视频…")) { close(); studio.recover() }
             }.disabled(!studio.canChange)
             Divider()
             HStack {
                 Image(systemName:studio.screenGranted ? "checkmark.circle.fill" : "display")
-                Text("Screen Recording")
+                Text(L("Screen Recording", "屏幕录制"))
                 Spacer()
-                Button(studio.screenGranted ? "Settings" : "Allow…") {
+                Button(studio.screenGranted ? L("Settings", "设置") : L("Allow…", "授权…")) {
                     close()
                     if studio.screenGranted { Access.screen.settings() }
                     else { Task { await studio.request(.screen) } }
@@ -443,32 +473,35 @@ private struct MoviePreview: NSViewRepresentable {
 }
 
 private struct Review: View {
+    @ObservedObject private var language = LanguageSettings.shared
     @ObservedObject var studio: Studio
     let url: URL
     var body: some View {
         VStack(alignment:.leading,spacing:15) {
             HStack {
                 Image(systemName:"checkmark.circle.fill").foregroundStyle(.green)
-                Text("Recording saved").font(.headline)
+                Text(L("Recording saved", "录制已保存")).font(.headline)
                 Spacer()
                 Text(url.lastPathComponent).foregroundStyle(.secondary).lineLimit(1)
             }
             if studio.edited {
-                Label("Retakes joined. The unedited copy is in Original Takes.",systemImage:"film.stack")
+                Label(L("Retakes joined. The unedited copy is in Original Takes.",
+                        "重录片段已合并。原片保存在 Original Takes 文件夹中。"),systemImage:"film.stack")
                     .font(.caption).foregroundStyle(.secondary)
             }
             MoviePreview(player:studio.video).frame(height:studio.edited ? 273 : 302).clipShape(RoundedRectangle(cornerRadius:10))
             HStack {
-                Button("Open Video") { studio.video?.pause(); NSWorkspace.shared.open(url) }
-                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                Button(L("Open Video", "打开视频")) { studio.video?.pause(); NSWorkspace.shared.open(url) }
+                Button(L("Show in Finder", "在访达中显示")) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                 Spacer()
-                Button("New Recording") { studio.setup() }.buttonStyle(.borderedProminent)
+                Button(L("New Recording", "新建录制")) { studio.setup() }.buttonStyle(.borderedProminent)
             }
         }.padding(20)
     }
 }
 
 struct HUDView: View {
+    @ObservedObject private var language = LanguageSettings.shared
     @ObservedObject var studio: Studio
     var body: some View {
         HStack(spacing:12) {
@@ -477,17 +510,19 @@ struct HUDView: View {
                 .monospacedDigit().fontWeight(.medium).foregroundStyle(studio.reminder.isEmpty ? Color.primary : .orange)
             if studio.wantsMic {
                 Button { studio.action(3) } label: { Image(systemName:studio.muted ? "mic.slash.fill" : "mic.fill") }
-                    .help("Mute / Unmute")
+                    .iconHelp(studio.muted ? L("Unmute", "取消静音") : L("Mute", "静音"))
             }
             Button { studio.retake(studio.retakeSeconds) } label: {
                 Image(systemName:"gobackward.\(studio.retakeSeconds)")
-            }.help("Retake \(studio.retakeSeconds)s · \(studio.keys.label(6))")
+            }.iconHelp(L("Retake \(studio.retakeSeconds)s · \(studio.keys.label(6))",
+                         "重录 \(studio.retakeSeconds) 秒 · \(studio.keys.label(6))"))
             if studio.canUndoRetake {
-                Button("Undo") { studio.undoRetake() }.help("Restore the cut before resuming")
+                Button(L("Undo", "撤销")) { studio.undoRetake() }.help(L("Restore the cut before resuming", "继续录制前恢复已剪掉的片段"))
             }
             Button { studio.pause() } label: { Image(systemName:studio.phase == .paused ? "play.fill" : "pause.fill") }
-                .help("Pause / Resume")
-            Button { studio.stop() } label: { Image(systemName:"stop.fill").foregroundStyle(.red) }.help("Stop recording")
+                .iconHelp(studio.phase == .paused ? L("Resume", "继续") : L("Pause", "暂停"))
+            Button { studio.stop() } label: { Image(systemName:"stop.fill").foregroundStyle(.red) }
+                .iconHelp(L("Stop recording", "停止录制"))
         }.font(.system(size:13)).buttonStyle(.plain)
             .padding(.horizontal,15).frame(height:38).background(.ultraThickMaterial,in:Capsule())
             .overlay(Capsule().stroke(.primary.opacity(0.1))).padding(3)

@@ -81,38 +81,56 @@ struct ScriptText {
         sentenceStarts.isEmpty ? 0 : sentenceStarts[min(max(0, index), sentenceStarts.count - 1)]
     }
 
-    private struct ImportError: LocalizedError {
-        var errorDescription: String?
-        init(_ message: String) { errorDescription = message }
+    private enum ImportError: LocalizedError {
+        case nonlocal, unreadablePDF, lockedPDF, scannedPDF, encoding, unsupported, empty
+
+        var errorDescription: String? {
+            switch self {
+            case .nonlocal: return L("Choose a local script file.", "请选择本机上的讲稿文件。")
+            case .unreadablePDF:
+                return L("Cannot read this PDF. Check that the file is complete.", "无法读取这份 PDF，请检查文件是否完整。")
+            case .lockedPDF:
+                return L("Unlock the PDF before importing it.", "请先解锁 PDF 再导入。")
+            case .scannedPDF:
+                return L("This PDF has no selectable text. Run OCR on scanned pages, then import again.",
+                         "这份 PDF 中没有可选取的文本。请先对扫描件进行 OCR 文字识别，再重新导入。")
+            case .encoding:
+                return L("Save the script as UTF-8 or UTF-16 text before importing it.",
+                         "请将讲稿存为 UTF-8 或 UTF-16 编码的文本再导入。")
+            case .unsupported:
+                return L("Choose a TXT, Markdown or PDF file.", "请选择 TXT、Markdown 或 PDF 文件。")
+            case .empty: return L("This script has no readable words.", "讲稿中没有可识别的文字。")
+            }
+        }
     }
 
     static func load(_ url: URL) throws -> String {
-        guard url.isFileURL else { throw ImportError("Choose a local script file.") }
+        guard url.isFileURL else { throw ImportError.nonlocal }
         let suffix = url.pathExtension.lowercased()
         let result: String
         switch suffix {
         case "pdf":
             guard let document = PDFDocument(url: url) else {
-                throw ImportError("Cannot read this PDF. Check that the file is complete.")
+                throw ImportError.unreadablePDF
             }
-            guard !document.isLocked else { throw ImportError("Unlock the PDF before importing it.") }
+            guard !document.isLocked else { throw ImportError.lockedPDF }
             result = (0..<document.pageCount).compactMap { document.page(at: $0)?.string }.joined(separator: "\n\n")
             if result.rangeOfCharacter(from: .alphanumerics) == nil {
-                throw ImportError("This PDF has no selectable text. Run OCR on scanned pages, then import again.")
+                throw ImportError.scannedPDF
             }
         case "txt", "md", "markdown":
             let data = try Data(contentsOf: url, options: [.mappedIfSafe])
             let utf16 = data.starts(with: [0xfe, 0xff]) || data.starts(with: [0xff, 0xfe])
             guard var plain = String(data: data, encoding: utf16 ? .utf16 : .utf8), !plain.utf8.contains(0) else {
-                throw ImportError("Save the script as UTF-8 or UTF-16 text before importing it.")
+                throw ImportError.encoding
             }
             if plain.first == "\u{feff}" { plain.removeFirst() }
             result = suffix == "txt" ? plain : try markdown(plain)
         default:
-            throw ImportError("Choose a TXT, Markdown or PDF file.")
+            throw ImportError.unsupported
         }
         guard result.rangeOfCharacter(from: .alphanumerics) != nil else {
-            throw ImportError("This script has no readable words.")
+            throw ImportError.empty
         }
         return result
     }

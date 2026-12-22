@@ -27,6 +27,13 @@ private final class AudioRoute {
 }
 enum Access: String {
     case screen = "ScreenCapture", camera = "Camera", microphone = "Microphone"
+    var displayName: String {
+        switch self {
+        case .camera: return L("camera", "摄像头")
+        case .microphone: return L("microphone", "麦克风")
+        case .screen: return L("screen recording", "录屏")
+        }
+    }
     var media: AVMediaType { self == .camera ? .video : .audio }
     var allowed: Bool {
         self == .screen ? CGPreflightScreenCaptureAccess() : AVCaptureDevice.authorizationStatus(for: media) == .authorized
@@ -66,7 +73,27 @@ final class Studio: ObservableObject {
     private var timeline = RetakeTimeline()
     private var bookmarks = WordHistory()
     private var undoPoint: (timeline:RetakeTimeline, word:Int)?
-    @Published private(set) var preflightWarning: String?
+    // Freeze the conditions that triggered the warning, not the language it
+    // was shown in. New microphone samples must not dismiss the pending choice.
+    private struct PendingCheck {
+        let signal: CaptureCheck
+        let time: Double
+        let enabled: Bool
+        let muted: Bool
+        let lowSpace: Bool
+
+        var message: String? {
+            var warnings = [String]()
+            if let audio = signal.audioWarning(at:time, enabled:enabled, muted:muted) { warnings.append(audio) }
+            if lowSpace {
+                warnings.append(L("Space may run out before your target or while joining a retake. Consider another folder.",
+                                  "可用空间可能不足以录到目标时长或合并重录片段。建议换一个文件夹。"))
+            }
+            return warnings.isEmpty ? nil : warnings.joined(separator:"\n\n")
+        }
+    }
+    @Published private var pendingCheck: PendingCheck?
+    var preflightWarning: String? { pendingCheck?.message }
     @Published private(set) var canUndoRetake = false
     @Published private(set) var edited = false
     @Published var avoidPointer = true {
@@ -87,7 +114,11 @@ final class Studio: ObservableObject {
     @Published var phase = Phase.setup
     @Published var remaining = 3
     @Published var elapsed = 0
-    @Published var reminder = ""
+    @Published private var reminderSeconds: Int?
+    var reminder: String {
+        guard let seconds = reminderSeconds else { return "" }
+        return L("\(seconds)s left", "剩余 \(seconds) 秒")
+    }
     @Published var issue: String?
     @Published var permission: Access?
     @Published var file: URL?
@@ -130,11 +161,11 @@ final class Studio: ObservableObject {
     var timeText: String { durationText(elapsed) }
     var recordLabel: String {
         switch phase {
-        case .counting: return "Cancel Countdown  ·  \(remaining)"
-        case .preparing: return "Preparing…"
-        case .saving: return edited ? "Joining takes…" : "Saving…"
-        case .recording, .paused: return "Stop Recording"
-        default: return "Start Recording"
+        case .counting: return L("Cancel Countdown  ·  \(remaining)", "取消倒计时  ·  \(remaining)")
+        case .preparing: return L("Preparing…", "正在准备…")
+        case .saving: return edited ? L("Joining takes…", "正在合并重录片段…") : L("Saving…", "正在保存…")
+        case .recording, .paused: return L("Stop Recording", "停止录制")
+        default: return L("Start Recording", "开始录制")
         }
     }
 
@@ -211,7 +242,7 @@ final class Studio: ObservableObject {
         if !canChange {
             if recording, let old = captureSize,
                size?.points != old.points || size?.width != old.width || size?.height != old.height {
-                failure("Display configuration changed. Recording has been stopped to protect the framing.")
+                failure(L("Display configuration changed. Recording has been stopped to protect the framing.", "显示器配置已变化。为避免画面错位，录制已停止。"))
             }
             updateBubble()
             return
@@ -305,8 +336,8 @@ final class Studio: ObservableObject {
         let allowed = access.allowed
         if !allowed {
             permission = access
-            issue = access == .screen ? "Allow screen recording in System Settings. If macOS asks, quit and reopen Bubble Recorder." :
-                "Allow \(access.rawValue.lowercased()) access in System Settings, or select Off for this device."
+            issue = access == .screen ? L("Allow screen recording in System Settings. If macOS asks, quit and reopen Bubble Recorder.", "请在系统设置中允许录屏。如果 macOS 提示需要重新启动应用，请退出并重新打开 Bubble Recorder。") :
+                L("Allow \(access.displayName) access in System Settings, or select Off for this device.", "请在系统设置中允许访问\(access.displayName)，或在设备菜单中选择“关闭”。")
         }
         if canChange { refresh() }
         return allowed
@@ -346,19 +377,19 @@ final class Studio: ObservableObject {
             guard token == generation else { return }
             phase = .setup
             refresh()
-            guard let screen, let size else { issue = "Choose an available display."; return }
+            guard let screen, let size else { issue = L("Choose an available display.", "请选择可用的显示器。"); return }
             guard (!wantsCamera || !camera.isEmpty) && (!wantsMic || !mic.isEmpty) else {
-                issue = "No device found. Connect it or select Off in the device menu."; return
+                issue = L("No device found. Connect it or select Off in the device menu.", "找不到设备。请连接设备，或在设备菜单中选择“关闭”。"); return
             }
             captureSize = size
             phase = .preparing
             do {
                 try FileManager.default.createDirectory(at:output,withIntermediateDirectories:true)
-                guard FileManager.default.isWritableFile(atPath:output.path) else { throw RecorderError("Choose a writable save folder.") }
+                guard FileManager.default.isWritableFile(atPath:output.path) else { throw RecorderError(L("Choose a writable save folder.", "请选择有写入权限的文件夹。")) }
                 let space = CaptureCheck.storage(free:try CaptureCheck.available(at:output),
                                                  bitrate:size.videoBitrate,target:target)
                 guard space != .blocked else {
-                    throw RecorderError("Less than 100 MB available. Choose a folder with more free space.")
+                    throw RecorderError(L("Less than 100 MB available. Choose a folder with more free space.", "可用空间不足 100 MB。请选择空间更充足的文件夹。"))
                 }
                 frames.set(screen:nil)
                 try await inputs.startScreen(display:display,width:size.width,height:size.height,cursor:cursor,systemAudio:system,promptWindow:prompt.protectedID)
@@ -373,15 +404,12 @@ final class Studio: ObservableObject {
                 }
                 guard token == generation else { return }
                 try requireStreams()
-                var warnings = [String]()
-                if let audioWarning { warnings.append(audioWarning) }
-                if space == .low {
-                    warnings.append("Space may run out before your target or while joining a retake. Consider another folder.")
-                }
-                if !warnings.isEmpty {
-                    preflightWarning = warnings.joined(separator:"\n\n")
+                let pending = PendingCheck(signal:check, time:hostSeconds(), enabled:wantsMic,
+                                           muted:muted, lowSpace:space == .low)
+                if pending.message != nil {
+                    pendingCheck = pending
                     present?()
-                    while preflightWarning != nil && generation == token {
+                    while pendingCheck != nil && generation == token {
                         try await Task.sleep(nanoseconds:100_000_000)
                     }
                     guard token == generation else { return }
@@ -394,7 +422,7 @@ final class Studio: ObservableObject {
                         guard generation == token else { return }
                     }
                 }
-                guard self.screen?.frame == screen.frame, self.size?.points == size.points else { throw RecorderError("Display changed. Try again.") }
+                guard self.screen?.frame == screen.frame, self.size?.points == size.points else { throw RecorderError(L("Display changed. Try again.", "显示器已变化，请重试。")) }
                 try requireStreams()
                 let movie = try Recorder(directory:output, size:size, frames:frames, audio:wantsMic || system)
                 movie.onError = { [weak self] reason in
@@ -408,10 +436,10 @@ final class Studio: ObservableObject {
                 recorder = movie
                 route.current = movie
                 clock = RecordingClock(start:start)
-                lastRemaining = target+1; reminder = ""; elapsed = 0
+                lastRemaining = target+1; reminderSeconds = nil; elapsed = 0
                 phase = .recording
                 bubble.avoidsPointer = avoidPointer
-                activity = ProcessInfo.processInfo.beginActivity(options:[.userInitiated,.idleDisplaySleepDisabled],reason:"Recording presentation")
+                activity = ProcessInfo.processInfo.beginActivity(options:[.userInitiated,.idleDisplaySleepDisabled],reason:L("Recording presentation", "正在录制演示"))
                 dismiss?()
                 prompt.didStart()
                 bookmarks.note(prompt.currentIndex,at:0)
@@ -434,8 +462,8 @@ final class Studio: ObservableObject {
     }
 
     func resolveCheck(_ proceed: Bool) {
-        guard phase == .preparing, preflightWarning != nil else { return }
-        preflightWarning = nil
+        guard phase == .preparing, pendingCheck != nil else { return }
+        pendingCheck = nil
         if !proceed { cancel() }
     }
 
@@ -446,20 +474,20 @@ final class Studio: ObservableObject {
         guard let clock, recording else { return }
         let t = hostSeconds()
         let times = frames.timestamps
-        if wantsMic && t - times.mic > 5 { failure("Microphone input stopped. Check the device before continuing."); return }
-        if wantsCamera && t - times.face > 5 { failure("Camera input stopped. Reconnect the device before continuing."); return }
+        if wantsMic && t - times.mic > 5 { failure(L("Microphone input stopped. Check the device before continuing.", "麦克风输入已中断。请检查设备后再继续。")); return }
+        if wantsCamera && t - times.face > 5 { failure(L("Camera input stopped. Reconnect the device before continuing.", "摄像头输入已中断。请重新连接设备后再继续。")); return }
         let sourceTime = clock.time(at:t)
         if phase == .recording { bookmarks.note(prompt.currentIndex,at:sourceTime) }
         let seconds = timeline.frames(at:sourceTime) / 30
         if seconds != elapsed { elapsed = seconds }
         let remain = target - elapsed
         if target > 0, let threshold = [10,30].first(where: { lastRemaining > $0 && remain <= $0 }) {
-            reminder = "\(threshold)s left"
+            reminderSeconds = threshold
             expiry = t+3
             hud?(screen)
         }
         lastRemaining = remain
-        if !reminder.isEmpty && t >= expiry { reminder = ""; refreshHUD() }
+        if reminderSeconds != nil && t >= expiry { reminderSeconds = nil; refreshHUD() }
     }
     private func resetRetakes() {
         timeline = RetakeTimeline()
@@ -494,7 +522,7 @@ final class Studio: ObservableObject {
         edited = !timeline.cuts.isEmpty
         elapsed = timeline.frames(at:raw) / 30
         lastRemaining = target - elapsed
-        reminder = ""
+        reminderSeconds = nil
         if canUndoRetake { hud?(screen) } else { refreshHUD() }
     }
 
@@ -515,7 +543,7 @@ final class Studio: ObservableObject {
     func cancel(closing: Bool = false) {
         guard phase == .counting || phase == .preparing else { return }
         generation += 1
-        preflightWarning = nil
+        pendingCheck = nil
         phase = .saving
         Task {
             await inputs.stopScreen()
@@ -578,7 +606,7 @@ final class Studio: ObservableObject {
     func chooseFolder() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false
-        panel.canCreateDirectories = true; panel.prompt = "Choose"
+        panel.canCreateDirectories = true; panel.prompt = L("Choose", "选择")
         if panel.runModal() == .OK, let url = panel.url {
             // A launch-time override must never become the user's default folder.
             output = url
@@ -589,13 +617,13 @@ final class Studio: ObservableObject {
         let panel = NSOpenPanel()
         panel.directoryURL = output
         panel.allowedContentTypes = [.mpeg4Movie]
-        panel.message = "Choose a .partial.mp4 recording. A new file will be saved alongside it."
+        panel.message = L("Choose a .partial.mp4 recording. A new file will be saved alongside it.", "请选择一个 .partial.mp4 录像。恢复的文件将保存在同一文件夹。")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let dest = try MoviePaths(directory:url.deletingLastPathComponent())
             let asset = AVURLAsset(url:url)
             guard let export = AVAssetExportSession(asset:asset,presetName:AVAssetExportPresetPassthrough) else {
-                throw RecorderError("No complete fragments found.")
+                throw RecorderError(L("No complete fragments found.", "找不到完整的视频片段。"))
             }
             export.outputFileType = .mp4
             export.outputURL = dest.final
@@ -603,7 +631,7 @@ final class Studio: ObservableObject {
             Task {
                 await export.export()
                 if export.status == .completed { review(dest.final) }
-                else { phase = .setup; issue = export.error?.localizedDescription ?? "No readable video fragments." }
+                else { phase = .setup; issue = export.error?.localizedDescription ?? L("No readable video fragments.", "没有可读取的视频片段。") }
                 finished?()
             }
         } catch { issue = error.localizedDescription }

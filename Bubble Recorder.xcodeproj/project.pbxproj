@@ -23,9 +23,12 @@
 		57AF889AC1FF58328A462B30 /* Bubble.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06EC49F1CD6451469776A4F4 /* Bubble.swift */; };
 		C55900D7DA0F5C2FB0503A87 /* Inputs.swift in Sources */ = {isa = PBXBuildFile; fileRef = E89511A081355EEDB7308F2D /* Inputs.swift */; };
 		643E5B67751A560799A57D97 /* Studio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CEDA2508FB653538F4A7EF7 /* Studio.swift */; };
+		3C29A8B52B374F5C89420AF2 /* Language.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F31E97C41394CA49F3EB3D1 /* Language.swift */; };
+		D3E17D6205824DECBE01ACDF /* LanguageMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FA2150CE8274E63AB9E26BE /* LanguageMenu.swift */; };
 		EB0E53EE3B3C55D79B9DD226 /* Views.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE88A5E6F826551EAEF43760 /* Views.swift */; };
 		8F6690AA4FD35D35853D3A2F /* Main.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA31D718C93E5649A8445F93 /* Main.swift */; };
 		4E1F44E7A7C452C79B45E623 /* Shortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0135B38A82651449F295B3A /* Shortcuts.swift */; };
+		B479D2626FD5485699ACDBDA /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = DE843FB4FA504AA6A9CD9288 /* InfoPlist.strings */; };
 		E5EC4A7A3468506C80B3E55B /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = 1F814C03F8C0591488BB5DE7 /* AppIcon.icns */; };
 /* End PBXBuildFile section */
 
@@ -47,10 +50,14 @@
 		06EC49F1CD6451469776A4F4 /* Bubble.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bubble.swift; sourceTree = "<group>"; };
 		E89511A081355EEDB7308F2D /* Inputs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Inputs.swift; sourceTree = "<group>"; };
 		3CEDA2508FB653538F4A7EF7 /* Studio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Studio.swift; sourceTree = "<group>"; };
+		1F31E97C41394CA49F3EB3D1 /* Language.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Language.swift; sourceTree = "<group>"; };
+		8FA2150CE8274E63AB9E26BE /* LanguageMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanguageMenu.swift; sourceTree = "<group>"; };
 		EE88A5E6F826551EAEF43760 /* Views.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views.swift; sourceTree = "<group>"; };
 		CA31D718C93E5649A8445F93 /* Main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Main.swift; sourceTree = "<group>"; };
 		E0135B38A82651449F295B3A /* Shortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shortcuts.swift; sourceTree = "<group>"; };
 		1F814C03F8C0591488BB5DE7 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
+		83BAC290F2624E65A4CF0F30 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		3A48F7D888B1482B817BED7F /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		E37F436981A15C029D65E7E2 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		370E429D14B952309A6BCFAF /* Bubble Recorder.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Bubble Recorder.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -95,6 +102,8 @@
 							06EC49F1CD6451469776A4F4 /* Bubble.swift */,
 							E89511A081355EEDB7308F2D /* Inputs.swift */,
 							3CEDA2508FB653538F4A7EF7 /* Studio.swift */,
+							1F31E97C41394CA49F3EB3D1 /* Language.swift */,
+							8FA2150CE8274E63AB9E26BE /* LanguageMenu.swift */,
 							EE88A5E6F826551EAEF43760 /* Views.swift */,
 							CA31D718C93E5649A8445F93 /* Main.swift */,
 							E0135B38A82651449F295B3A /* Shortcuts.swift */,
@@ -105,6 +114,7 @@
 		41A81A5FD2E659DCB7841714 /* Resources */ = {
 			isa = PBXGroup;
 			children = (
+							DE843FB4FA504AA6A9CD9288 /* InfoPlist.strings */,
 							E37F436981A15C029D65E7E2 /* Info.plist */,
 							1F814C03F8C0591488BB5DE7 /* AppIcon.icns */,
 						);
@@ -157,7 +167,7 @@
 			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
-			knownRegions = (en, Base);
+			knownRegions = (en, "zh-Hans", Base);
 			mainGroup = 292E9D5A9E4F560AAA4773DF /* Root */;
 			productRefGroup = 2696174D21B65B1B935322FD /* Products */;
 			projectDirPath = "";
@@ -173,6 +183,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+							B479D2626FD5485699ACDBDA /* InfoPlist.strings in Resources */,
 							E5EC4A7A3468506C80B3E55B /* AppIcon.icns in Resources */,
 						);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -201,6 +212,8 @@
 							57AF889AC1FF58328A462B30 /* Bubble.swift in Sources */,
 							C55900D7DA0F5C2FB0503A87 /* Inputs.swift in Sources */,
 							643E5B67751A560799A57D97 /* Studio.swift in Sources */,
+							3C29A8B52B374F5C89420AF2 /* Language.swift in Sources */,
+							D3E17D6205824DECBE01ACDF /* LanguageMenu.swift in Sources */,
 							EB0E53EE3B3C55D79B9DD226 /* Views.swift in Sources */,
 							8F6690AA4FD35D35853D3A2F /* Main.swift in Sources */,
 							4E1F44E7A7C452C79B45E623 /* Shortcuts.swift in Sources */,
@@ -208,6 +221,18 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXVariantGroup section */
+		DE843FB4FA504AA6A9CD9288 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				83BAC290F2624E65A4CF0F30 /* en */,
+				3A48F7D888B1482B817BED7F /* zh-Hans */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
 		2A261442C4415F16AAA9A286 /* Debug */ = {
@@ -247,14 +272,14 @@
 			buildSettings = {
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = studio.local.BubbleRecorder;
 				PRODUCT_MODULE_NAME = BubbleRecorder;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -267,14 +292,14 @@
 			buildSettings = {
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = studio.local.BubbleRecorder;
 				PRODUCT_MODULE_NAME = BubbleRecorder;
 				PRODUCT_NAME = "$(TARGET_NAME)";

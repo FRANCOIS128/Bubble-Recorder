@@ -17,12 +17,12 @@ enum RetakeExporter {
         do {
             let input = AVURLAsset(url:original,options:[AVURLAssetPreferPreciseDurationAndTimingKey:true])
             guard let video = try await input.loadTracks(withMediaType:.video).first else {
-                throw RecorderError("Missing video track.")
+                throw RecorderError(L("Missing video track.", "找不到视频轨道。"))
             }
             let audio = try await input.loadTracks(withMediaType:.audio).first
             let length = try await video.load(.timeRange).end.seconds
             let keep = timeline.kept(upTo:min(end, RetakeTimeline.frame(length)))
-            guard !keep.isEmpty else { throw RecorderError("No material after the retake.") }
+            guard !keep.isEmpty else { throw RecorderError(L("No material after the retake.", "重录后没有可保留的片段。")) }
             let cut = AVMutableComposition()
             var position = CMTime.zero
             for range in keep {
@@ -35,14 +35,14 @@ enum RetakeExporter {
             // discarded frames to players that ignore MP4 edit lists.
             guard let exporter = AVAssetExportSession(asset:cut,presetName:AVAssetExportPresetHighestQuality),
                   exporter.supportedFileTypes.contains(.mp4) else {
-                throw RecorderError("MP4 export is unavailable.")
+                throw RecorderError(L("MP4 export is unavailable.", "无法导出 MP4 文件。"))
             }
             let work = folder.appendingPathComponent(".retake-" + UUID().uuidString + ".mp4")
             exporter.outputURL = work
             exporter.outputFileType = .mp4
             await exporter.export()
             guard exporter.status == .completed else {
-                throw exporter.error ?? RecorderError("Couldn’t join the retakes.")
+                throw exporter.error ?? RecorderError(L("Couldn’t join the retakes.", "无法合并重录片段。"))
             }
             let output = AVURLAsset(url:work)
             let duration = try await output.load(.duration)
@@ -51,12 +51,12 @@ enum RetakeExporter {
             guard try await output.load(.isPlayable), abs(duration.seconds-position.seconds) < 0.05,
                   videos.count == 1, sounds.count == (audio == nil ? 0 : 1),
                   try await videos[0].load(.naturalSize) == video.load(.naturalSize) else {
-                throw RecorderError("The edited video did not pass playback checks.")
+                throw RecorderError(L("The edited video did not pass playback checks.", "剪辑后的视频未通过播放检查。"))
             }
             try fm.moveItem(at:work,to:final)
             return final
         } catch {
-            throw RecorderError(error.localizedDescription + "\nUnedited recording saved at " + original.path)
+            throw RecorderError(error.localizedDescription + L("\nUnedited recording saved at ", "\n未剪辑的原片已保存至 ") + original.path)
         }
     }
 }

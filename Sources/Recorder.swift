@@ -95,10 +95,13 @@ final class Recorder {
             kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any],
             kCVPixelBufferMetalCompatibilityKey as String: true
         ])
-        guard writer.canAdd(video) else { throw RecorderError("H.264 is unavailable for this display size. Choose 1080p.") }
+        guard writer.canAdd(video) else {
+            throw RecorderError(L("H.264 is unavailable for this display size. Choose 1080p.",
+                                  "当前分辨率不支持 H.264 编码。请选择 1080p。"))
+        }
         writer.add(video)
         if let mixer {
-            guard writer.canAdd(mixer.input) else { throw RecorderError("Cannot add the AAC track.") }
+            guard writer.canAdd(mixer.input) else { throw RecorderError(L("Cannot add the AAC track.", "无法添加 AAC 音轨。")) }
             writer.add(mixer.input)
         }
         writer.movieFragmentInterval = CMTime(value: 10, timescale: 1)
@@ -107,8 +110,8 @@ final class Recorder {
 
     func start(muted: Bool) throws -> Double {
         try queue.sync {
-            guard frames.latest.0 != nil else { throw RecorderError("The display has not delivered a frame.") }
-            guard writer.startWriting() else { throw writer.error ?? RecorderError("Cannot create movie.") }
+            guard frames.latest.0 != nil else { throw RecorderError(L("The display has not delivered a frame.", "尚未收到屏幕画面。")) }
+            guard writer.startWriting() else { throw writer.error ?? RecorderError(L("Cannot create movie.", "无法创建视频文件。")) }
             writer.startSession(atSourceTime: .zero)
             self.muted = muted
             let t = hostSeconds()
@@ -144,20 +147,23 @@ final class Recorder {
         guard let held else { return }
         while lastFrame + 1 < index && video.isReadyForMoreMediaData {
             let t = CMTime(value: lastFrame + 1, timescale: 30)
-            guard adaptor.append(held, withPresentationTime:t) else { fail("Cannot hold video frame."); return }
+            guard adaptor.append(held, withPresentationTime:t) else { fail(L("Cannot hold video frame.", "无法写入重复帧。")); return }
             lastFrame += 1
         }
     }
 
     private func tick() {
         guard let clock, clock.paused == nil, !stopped, !reported else { return }
-        guard writer.status == .writing else { fail("The MP4 writer stopped unexpectedly."); return }
+        guard writer.status == .writing else { fail(L("The MP4 writer stopped unexpectedly.", "MP4 写入意外中断。")); return }
         let elapsed = clock.time(at: hostSeconds())
         mixer?.flush(through: elapsed - 0.22)
         if let error = mixer?.failure { fail(error); return }
         let index = lastFrame == -1 ? 0 : Int64((elapsed * 30).rounded())
         guard index > lastFrame else { return }
-        guard index - lastFrame < 150 else { fail("Video stalled. Try 1080p or a faster destination."); return }
+        guard index - lastFrame < 150 else {
+            fail(L("Video stalled. Try 1080p or a faster destination.", "视频写入停滞。请改用 1080p 或选择写入速度更快的磁盘。"))
+            return
+        }
         fill(before:index)
         guard index == lastFrame + 1, video.isReadyForMoreMediaData, let pool = adaptor.pixelBufferPool else { return }
         let (display, camera, placement) = frames.latest
@@ -169,7 +175,7 @@ final class Recorder {
         if adaptor.append(pixel, withPresentationTime: CMTime(value: index, timescale: 30)) {
             held = pixel
             lastFrame = index
-        } else { fail("Failed to append a video frame.") }
+        } else { fail(L("Failed to append a video frame.", "无法写入视频帧。")) }
     }
 
     func finish(at host: Double, keepSource: Bool = false, completion: @escaping (Result<URL, Error>) -> Void) {
@@ -179,7 +185,7 @@ final class Recorder {
             timer?.cancel()
             timer = nil
             guard let clock, lastFrame >= 0, writer.status == .writing else {
-                completion(.failure(writer.error ?? RecorderError("No video frames were written.")))
+                completion(.failure(writer.error ?? RecorderError(L("No video frames were written.", "没有写入任何视频帧。"))))
                 return
             }
             let end = max(lastFrame + 1, Int64((clock.time(at: host) * 30).rounded()))
@@ -196,14 +202,15 @@ final class Recorder {
                     if mixer.writtenSeconds >= duration.seconds - 1/48000 || mixer.failure != nil { break }
                     Thread.sleep(forTimeInterval: 0.005)
                 } while hostSeconds() < deadline && writer.status == .writing
-                if mixer.writtenSeconds < duration.seconds - 1/48000 { fail(mixer.failure ?? "Audio ended early.") }
+                if mixer.writtenSeconds < duration.seconds - 1/48000 { fail(mixer.failure ?? L("Audio ended early.", "音频提前结束。")) }
             }
             writer.endSession(atSourceTime: duration)
             video.markAsFinished()
             mixer?.input.markAsFinished()
             writer.finishWriting { [self] in
                 guard writer.status == .completed else {
-                    completion(.failure(writer.error ?? RecorderError("Finalizing failed. Check the partial recording.")))
+                    completion(.failure(writer.error ?? RecorderError(L("Finalizing failed. Check the partial recording.",
+                                                                       "视频封装失败。请检查录制目录中的 .partial.mp4 文件。"))))
                     return
                 }
                 if keepSource {

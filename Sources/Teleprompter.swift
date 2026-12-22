@@ -9,7 +9,8 @@ final class Teleprompter: ObservableObject {
     @Published private(set) var script = ScriptText("")
     @Published private(set) var visible = false
     @Published private(set) var playing = false
-    @Published private(set) var notice: String?
+    @Published private var issue: VoiceTracker.Failure?
+    var notice: String? { issue?.message }
     @Published var editing = false {
         didSet {
             guard editing != oldValue else { return }
@@ -18,7 +19,14 @@ final class Teleprompter: ObservableObject {
         }
     }
     @Published var voiceMode = false {
-        didSet { if oldValue != voiceMode { pause(); notice = nil; render() } }
+        didSet {
+            if oldValue != voiceMode {
+                pause()
+                issue = nil
+                if status != .end { status = .normal }
+                render()
+            }
+        }
     }
     @Published var startWithRecording = true
     @Published var fontSize: Double = 27 { didSet { reconfigure() } }
@@ -29,7 +37,8 @@ final class Teleprompter: ObservableObject {
     private var resumeOnRecord = false
     private var resumeAfterPause = false
     private var recordPaused = false
-    private var status = ""
+    private enum Status { case normal, end, stillListening, voiceOff, micOff, micChanged }
+    private var status = Status.normal
     var microphoneAvailable: () -> Bool = { false }
     var screen: () -> NSScreen? = { NSScreen.screens.first }
     var currentIndex: Int { progress.index }
@@ -48,14 +57,15 @@ final class Teleprompter: ObservableObject {
             guard let self, self.voiceMode, self.playing, self.loaded else { return }
             self.progress.seek(index,count:self.script.words.count,now:hostSeconds())
             // Keep listening so the presenter can repeat the last sentence.
-            self.status = index == self.script.words.count - 1 ? "End · Listening" : ""
+            self.status = index == self.script.words.count - 1 ? .stillListening : .normal
             self.render()
         }
-        voice.onError = { [weak self] message in
-            self?.pause()
-            self?.notice = message
-            self?.status = "Voice off"
-            self?.render()
+        voice.onError = { [weak self] _ in
+            guard let self else { return }
+            self.pause()
+            self.issue = self.voice.lastFailure
+            self.status = .voiceOff
+            self.render()
         }
     }
 
@@ -64,8 +74,8 @@ final class Teleprompter: ObservableObject {
         pause()
         script = ScriptText(text)
         progress.seek(0,count:script.words.count,now:hostSeconds())
-        notice = nil
-        status = ""
+        issue = nil
+        status = .normal
         if !loaded { hide() } else { reconfigure() }
     }
     func show() {
@@ -103,13 +113,13 @@ final class Teleprompter: ObservableObject {
     }
     func play() {
         guard !playing, visible, loaded, !recordPaused else { return }
-        if progress.finished || status == "End" { progress.seek(0,count:script.words.count,now:hostSeconds()) }
-        status = ""
-        notice = nil
+        if progress.finished || status == .end { progress.seek(0,count:script.words.count,now:hostSeconds()) }
+        status = .normal
+        issue = nil
         progress.rebase(at:hostSeconds())
         if voiceMode {
             guard microphoneAvailable() else {
-                status = "Mic off"; notice = "Enable a microphone to follow your speech."; render(); return
+                status = .micOff; issue = .noMic; render(); return
             }
             playing = true
             voice.start(words:script.words,at:progress.index)
@@ -151,7 +161,7 @@ final class Teleprompter: ObservableObject {
     }
     func returnToWord(_ index: Int) {
         guard loaded else { return }
-        if recordPaused && status == "End" { resumeAfterPause = true }
+        if recordPaused && status == .end { resumeAfterPause = true }
         seek(index)
     }
     func finish() {
@@ -160,13 +170,13 @@ final class Teleprompter: ObservableObject {
         seek(0)
     }
     func microphoneChanged() {
-        if playing && voiceMode { pause(); status = "Mic changed"; render() }
+        if playing && voiceMode { pause(); status = .micChanged; render() }
     }
     private func tick() {
         guard playing, !voiceMode else { return }
         let last = progress.index
         progress.advance(now:hostSeconds(), wpm:wpm, count:script.words.count)
-        if progress.finished { pause(); status = "End"; render() }
+        if progress.finished { pause(); status = .end; render() }
         else if progress.index != last { render() }
     }
     private func seekCharacter(_ offset:Int) {
@@ -179,7 +189,7 @@ final class Teleprompter: ObservableObject {
         seek(lo)
     }
     private func seek(_ index:Int) {
-        status = ""
+        status = .normal
         progress.seek(index,count:script.words.count,now:hostSeconds())
         if playing && voiceMode { voice.start(words:script.words,at:progress.index) }
         render()
@@ -189,12 +199,27 @@ final class Teleprompter: ObservableObject {
         panel.configure(text:script.text,fontSize:fontSize,opacity:opacity)
         render()
     }
+    func refreshLanguage() {
+        panel.refreshLanguage()
+        render()
+    }
+    private var statusLabel: String {
+        if recordPaused { return L("Paused", "已暂停") }
+        switch status {
+        case .end: return L("End", "已结束")
+        case .stillListening: return L("End · Listening", "稿末 · 聆听中")
+        case .voiceOff: return L("Voice off", "跟读已停")
+        case .micOff: return L("Mic off", "麦克风已关")
+        case .micChanged: return L("Mic changed", "麦克风已切换")
+        case .normal:
+            if voiceMode { return playing ? L("Listening", "聆听中") : L("Voice", "语音跟读") }
+            return L("\(Int(wpm)) wpm", "\(Int(wpm)) 词/分")
+        }
+    }
     private func render() {
         guard visible, loaded else { return }
         let i = progress.index
         let sentence = script.sentences[script.sentence(atWord:i)]
-        let pace = voiceMode ? (playing ? "Listening" : "Voice") : "\(Int(wpm)) wpm"
-        let label = recordPaused ? "Paused" : status.isEmpty ? pace : status
-        panel.display(sentence:sentence,word:script.wordRanges[i],playing:playing,status:label)
+        panel.display(sentence:sentence,word:script.wordRanges[i],playing:playing,status:statusLabel)
     }
 }

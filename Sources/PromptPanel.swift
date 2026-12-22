@@ -42,30 +42,46 @@ private final class ScriptSurface: NSView {
         layoutManager.addTextContainer(container)
         storage.addLayoutManager(layoutManager)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("Teleprompter")
-        for (index, symbol, title) in [(0, "play.circle.fill", "Play"), (1, "backward.fill", "Previous sentence"),
-                                       (2, "forward.fill", "Next sentence"), (3, "backward.end.fill", "Rewind"),
-                                       (4, "xmark", "Hide teleprompter"), (5, "minus", "Decrease font size"),
-                                       (6, "plus", "Increase font size")] {
+        for index in controls.indices {
             let button = ReadingButton(frame: .zero)
             button.title = ""
             button.isBordered = false
             button.refusesFirstResponder = true
             button.imagePosition = .imageOnly
-            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
             button.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: index == 0 ? 22 : 12, weight: .medium)
             button.contentTintColor = .white.withAlphaComponent(index == 0 ? 1 : 0.82)
-            button.setAccessibilityLabel(title)
             button.tag = index
             button.target = self
             button.action = #selector(pressed)
             addSubview(button)
             buttons[index] = button
         }
+        refreshLanguage()
     }
 
     required init?(coder: NSCoder) { nil }
     @objc private func pressed(_ button: NSButton) { owner?.onAction?(button.tag) }
+
+    private var controls: [(symbol: String, title: String)] {
+        [
+            playing ? ("pause.circle.fill", L("Pause", "暂停")) : ("play.circle.fill", L("Play", "播放")),
+            ("backward.fill", L("Previous sentence", "上一句")),
+            ("forward.fill", L("Next sentence", "下一句")),
+            ("backward.end.fill", L("Rewind", "回到开头")),
+            ("xmark", L("Hide teleprompter", "隐藏提词器")),
+            ("minus", L("Decrease font size", "减小字号")),
+            ("plus", L("Increase font size", "增大字号"))
+        ]
+    }
+
+    func refreshLanguage() {
+        setAccessibilityLabel(L("Teleprompter", "提词器"))
+        // No separate tooltip windows over the presentation.
+        for (index, control) in controls.enumerated() {
+            buttons[index]?.image = NSImage(systemSymbolName: control.symbol, accessibilityDescription: control.title)
+            buttons[index]?.setAccessibilityLabel(control.title)
+        }
+    }
 
     func configure(text: String, font: CGFloat, alpha: Double) {
         opacity = min(1, max(0, alpha))
@@ -106,11 +122,8 @@ private final class ScriptSurface: NSView {
 
     func update(sentence: NSRange, word: NSRange, playing: Bool, status: String) {
         if self.playing != playing {
-            let name = playing ? "Pause" : "Play"
-            buttons[0]?.image = NSImage(systemSymbolName: playing ? "pause.circle.fill" : "play.circle.fill",
-                                        accessibilityDescription: name)
-            buttons[0]?.setAccessibilityLabel(name)
             self.playing = playing
+            refreshLanguage()
         }
         if self.status != status {
             self.status = status
@@ -436,6 +449,9 @@ final class PromptPanel {
     }
     func configure(text: String, fontSize: CGFloat, opacity: Double) {
         surface.configure(text: text, font: fontSize, alpha: opacity)
+    }
+    func refreshLanguage() {
+        surface.refreshLanguage()
     }
     func display(sentence: NSRange, word: NSRange, playing: Bool, status: String) {
         surface.update(sentence: sentence, word: word, playing: playing, status: status)

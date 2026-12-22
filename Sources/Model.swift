@@ -63,6 +63,6 @@ struct MoviePaths {
             }
             i += 1
         }
-        throw RecorderError("No available filename found.")
+        throw RecorderError(L("No available filename found.", "找不到可用的文件名。"))
     }
 }

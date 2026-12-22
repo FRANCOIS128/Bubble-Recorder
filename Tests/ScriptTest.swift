@@ -79,7 +79,7 @@ struct ScriptTest {
             _ = try ScriptText.load(URL(string: "https://example.invalid/script.txt")!)
             preconditionFailure("Expected rejection of non-local URL")
         } catch {
-            precondition(error.localizedDescription.lowercased().contains("local"))
+            precondition(error.localizedDescription.lowercased().contains(L("local", "本机")))
         }
         print("PASS PDFKit two-page import, image-only PDF rejection and local-only guard")
     }

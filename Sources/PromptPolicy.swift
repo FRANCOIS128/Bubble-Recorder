@@ -9,7 +9,8 @@ enum RecordingPrivacy {
     enum Failure: LocalizedError {
         case unverified
         var errorDescription: String? {
-            "Cannot verify teleprompter exclusion. No recording was started. Show the recorder and try again."
+            L("Cannot verify teleprompter exclusion. No recording was started. Show the recorder and try again.",
+              "无法确认提词器已从画面中排除，录制尚未开始。请打开录制窗口后重试。")
         }
     }
 

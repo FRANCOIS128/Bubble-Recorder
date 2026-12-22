@@ -5,14 +5,20 @@ extension Studio {
     func exerciseChecks() async throws {
         precondition(uiCheck && canChange)
         phase = .preparing
-        preflightWarning = "No clear input signal. Speak to check your microphone.\n\nLow storage for the target duration."
+        pendingCheck = PendingCheck(signal:CaptureCheck(), time:hostSeconds(), enabled:true, muted:false, lowSpace:true)
+        let saved = LanguageSettings.shared.selection
+        LanguageSettings.shared.selection = .chinese
+        precondition(preflightWarning?.contains("麦克风") == true && preflightWarning?.contains("空间") == true)
+        LanguageSettings.shared.selection = .english
+        precondition(preflightWarning?.contains("microphone") == true && preflightWarning?.contains("Space") == true)
+        LanguageSettings.shared.selection = saved
         present?()
         try await Task.sleep(nanoseconds:250_000_000)
         resolveCheck(false)
         for _ in 0..<40 where !canChange { try await Task.sleep(nanoseconds:25_000_000) }
         precondition(preflightWarning == nil && canChange && recorder == nil)
         phase = .preparing
-        preflightWarning = "The microphone is muted."
+        pendingCheck = PendingCheck(signal:CaptureCheck(), time:hostSeconds(), enabled:true, muted:true, lowSpace:false)
         present?()
         try await Task.sleep(nanoseconds:250_000_000)
         resolveCheck(true)

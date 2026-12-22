@@ -56,7 +56,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         studio.finished = { [weak self] in
             if self?.quitting == true { NSApp.reply(toApplicationShouldTerminate:true) }
         }
-        installMenus()
+        installMainMenu()
+        installStatusItem()
+        observations.append(NotificationCenter.default.addObserver(
+            forName: LanguageSettings.changed, object: nil, queue: .main
+        ) { [weak self] _ in
+            // The user may still be interacting with the old NSMenu.
+            DispatchQueue.main.async { [weak self] in
+                self?.installMainMenu()
+                self?.studio.prompt.refreshLanguage()
+            }
+        })
         for name in [NSApplication.didChangeScreenParametersNotification,.AVCaptureDeviceWasConnected,.AVCaptureDeviceWasDisconnected] {
             observations.append(NotificationCenter.default.addObserver(forName:name,object:nil,queue:.main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.studio.refresh() }
@@ -95,7 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSApp.terminate(nil); return
         }
         window.titleVisibility = .visible
-        window.title = "Local rehearsal • 5 minutes • Stop at any time"
+        window.title = L("Local rehearsal • 5 minutes • Stop at any time", "本机彩排 • 5 分钟 • 可随时停止")
         for _ in 0..<6 {
             try? await Task.sleep(nanoseconds:1_000_000_000)
             print(studio.diagnostic); fflush(stdout)
@@ -213,30 +223,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func control(_ sender: NSMenuItem) { studio.action(sender.tag) }
     @objc private func toggleHUD() { studio.showHUD.toggle() }
     @objc private func quit() { NSApp.terminate(nil) }
-    private func installMenus() {
+    private func installMainMenu() {
         let bar = NSMenu()
         let item = NSMenuItem()
         bar.addItem(item)
         let appMenu = NSMenu()
         item.submenu = appMenu
-        appMenu.addItem(withTitle:"About Bubble Recorder",action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
+        appMenu.addItem(withTitle:L("About Bubble Recorder", "关于 Bubble Recorder"),action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle:"Show Recorder",action:#selector(show),keyEquivalent:"0").target = self
-        appMenu.addItem(withTitle:"Close Window",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
+        appMenu.addItem(withTitle:L("Show Recorder", "显示录制窗口"),action:#selector(show),keyEquivalent:"0").target = self
+        appMenu.addItem(withTitle:L("Close Window", "关闭窗口"),action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
+        appMenu.addLanguageMenu()
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle:"Quit Bubble Recorder",action:#selector(quit),keyEquivalent:"q").target = self
-        let edit = NSMenu(title:"Edit")
-        let editItem = NSMenuItem(title:"Edit",action:nil,keyEquivalent:"")
+        appMenu.addItem(withTitle:L("Quit Bubble Recorder", "退出 Bubble Recorder"),action:#selector(quit),keyEquivalent:"q").target = self
+        let edit = NSMenu(title:L("Edit", "编辑"))
+        let editItem = NSMenuItem(title:L("Edit", "编辑"),action:nil,keyEquivalent:"")
         bar.addItem(editItem)
         editItem.submenu = edit
-        edit.addItem(withTitle:"Undo",action:Selector(("undo:")),keyEquivalent:"z")
-        edit.addItem(withTitle:"Redo",action:Selector(("redo:")),keyEquivalent:"Z")
+        edit.addItem(withTitle:L("Undo", "撤销"),action:Selector(("undo:")),keyEquivalent:"z")
+        edit.addItem(withTitle:L("Redo", "重做"),action:Selector(("redo:")),keyEquivalent:"Z")
         edit.addItem(.separator())
-        edit.addItem(withTitle:"Cut",action:#selector(NSText.cut(_:)),keyEquivalent:"x")
-        edit.addItem(withTitle:"Copy",action:#selector(NSText.copy(_:)),keyEquivalent:"c")
-        edit.addItem(withTitle:"Paste",action:#selector(NSText.paste(_:)),keyEquivalent:"v")
-        edit.addItem(withTitle:"Select All",action:#selector(NSText.selectAll(_:)),keyEquivalent:"a")
+        edit.addItem(withTitle:L("Cut", "剪切"),action:#selector(NSText.cut(_:)),keyEquivalent:"x")
+        edit.addItem(withTitle:L("Copy", "拷贝"),action:#selector(NSText.copy(_:)),keyEquivalent:"c")
+        edit.addItem(withTitle:L("Paste", "粘贴"),action:#selector(NSText.paste(_:)),keyEquivalent:"v")
+        edit.addItem(withTitle:L("Select All", "全选"),action:#selector(NSText.selectAll(_:)),keyEquivalent:"a")
         NSApp.mainMenu = bar
+    }
+    private func installStatusItem() {
         status = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
         status.button?.image = NSImage(systemSymbolName:"record.circle",accessibilityDescription:"Bubble Recorder")
         status.button?.toolTip = "Bubble Recorder"
@@ -247,17 +260,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        menu.addItem(withTitle:"Show Recorder",action:#selector(show),keyEquivalent:"").target = self
+        menu.addItem(withTitle:L("Show Recorder", "显示录制窗口"),action:#selector(show),keyEquivalent:"").target = self
         menu.addItem(.separator())
         if studio.recording {
             menu.addItem(withTitle:studio.timeText,action:nil,keyEquivalent:"").isEnabled = false
         }
-        let titles = [studio.recordLabel,studio.phase == .paused ? "Resume" : "Pause",
-                      studio.style.visible ? "Hide Camera" : "Show Camera",
-                      studio.muted ? "Unmute Microphone" : "Mute Microphone",
-                      studio.prompt.visible ? "Hide Teleprompter" : "Show Teleprompter",
-                      studio.prompt.playing ? "Pause Script" : "Play Script",
-                      "Retake last \(studio.retakeSeconds) seconds"]
+        let titles = [studio.recordLabel,studio.phase == .paused ? L("Resume", "继续") : L("Pause", "暂停"),
+                      studio.style.visible ? L("Hide Camera", "隐藏摄像头") : L("Show Camera", "显示摄像头"),
+                      studio.muted ? L("Unmute Microphone", "取消麦克风静音") : L("Mute Microphone", "麦克风静音"),
+                      studio.prompt.visible ? L("Hide Teleprompter", "隐藏提词器") : L("Show Teleprompter", "显示提词器"),
+                      studio.prompt.playing ? L("Pause Script", "暂停提词") : L("Play Script", "开始提词"),
+                      L("Retake last \(studio.retakeSeconds) seconds", "重录最近 \(studio.retakeSeconds) 秒")]
         let enabled = [studio.phase == .review || studio.canChange || studio.phase == .counting || studio.recording,studio.recording,
                        studio.wantsCamera && studio.cameraReady,studio.wantsMic && studio.micReady,
                        studio.prompt.loaded && (studio.canChange || studio.recording),
@@ -268,21 +281,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         if studio.recording {
             let sub = NSMenu()
-            let item = menu.addItem(withTitle:"Retake…",action:nil,keyEquivalent:"")
+            let item = menu.addItem(withTitle:L("Retake…", "重录…"),action:nil,keyEquivalent:"")
             item.submenu = sub
             for (index,seconds) in [5,10,15].enumerated() {
-                let choice = sub.addItem(withTitle:"Last \(seconds) seconds",action:#selector(control(_:)),keyEquivalent:"")
+                let choice = sub.addItem(withTitle:L("Last \(seconds) seconds", "最近 \(seconds) 秒"),action:#selector(control(_:)),keyEquivalent:"")
                 choice.tag = 8+index; choice.target = self
             }
             if studio.canUndoRetake {
-                let undo = menu.addItem(withTitle:"Undo Retake",action:#selector(control(_:)),keyEquivalent:"")
+                let undo = menu.addItem(withTitle:L("Undo Retake", "撤销重录"),action:#selector(control(_:)),keyEquivalent:"")
                 undo.tag = 7; undo.target = self
             }
         }
-        let toggle = menu.addItem(withTitle:"Floating Controls",action:#selector(toggleHUD),keyEquivalent:"")
+        let toggle = menu.addItem(withTitle:L("Floating Controls", "悬浮控制栏"),action:#selector(toggleHUD),keyEquivalent:"")
         toggle.target = self
         toggle.state = studio.showHUD ? .on : .off
+        menu.addLanguageMenu()
         menu.addItem(.separator())
-        menu.addItem(withTitle:"Quit Bubble Recorder",action:#selector(quit),keyEquivalent:"").target = self
+        menu.addItem(withTitle:L("Quit Bubble Recorder", "退出 Bubble Recorder"),action:#selector(quit),keyEquivalent:"").target = self
     }
 }

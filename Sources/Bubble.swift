@@ -144,10 +144,11 @@ private final class CameraSurface: NSView {
         video.videoGravity = .resizeAspectFill
         circle.addSublayer(video)
         layer?.addSublayer(circle)
-        setAccessibilityLabel("Camera preview")
     }
 
     required init?(coder: NSCoder) { nil }
+
+    override func accessibilityLabel() -> String? { L("Camera preview", "摄像头预览") }
 
     func apply(_ style: BubbleStyle) {
         self.style = style
@@ -244,16 +245,17 @@ private final class CameraSurface: NSView {
             item.target = self
             item.tag = tag
         }
-        for (title, size) in [("Small", 120), ("Medium", 176), ("Large", 240)] {
+        for (title, size) in [(L("Small", "小"), 120), (L("Medium", "中"), 176), (L("Large", "大"), 240)] {
             add(title, action: #selector(sizeSelected), tag: size)
             if CGFloat(size) == style.diameter { menu.items.last?.state = .on }
         }
         menu.addItem(.separator())
-        for (index, title) in ["Top Left", "Top Right", "Bottom Left", "Bottom Right"].enumerated() {
+        let corners = [L("Top Left", "左上角"), L("Top Right", "右上角"), L("Bottom Left", "左下角"), L("Bottom Right", "右下角")]
+        for (index, title) in corners.enumerated() {
             add(title, action: #selector(cornerSelected), tag: index)
         }
         menu.addItem(.separator())
-        add("Hide Camera", action: #selector(hideCamera))
+        add(L("Hide Camera", "隐藏摄像头"), action: #selector(hideCamera))
         NSMenu.popUpContextMenu(menu, with: event, for: self)
     }
 

@@ -55,16 +55,25 @@ struct CaptureCheck {
     }
     func audioWarning(at time: Double, enabled: Bool, muted: Bool) -> String? {
         guard enabled else { return nil }
-        if muted { return "The microphone is muted. Your voice won’t be in the movie." }
+        if muted { return L("The microphone is muted. Your voice won’t be in the movie.",
+                           "麦克风已静音，视频里将听不到你的声音。") }
         guard let lastSignal, time - lastSignal < 30 else {
-            return "No clear microphone signal in the last 30 seconds. Speak and check the input meter."
+            return L("No clear microphone signal in the last 30 seconds. Speak and check the input meter.",
+                     "最近 30 秒未检测到清晰的麦克风信号。请试着说话，查看音量条是否有变化。")
         }
         return nil
     }
     func problem(cameraMissing: Bool, microphoneMissing: Bool, displayReady: Bool) -> String? {
-        if !displayReady { return "No display frames. Check Screen Recording access, then reopen the app." }
-        if cameraMissing { return "No camera frames. Check your camera or choose Off." }
-        if microphoneMissing { return "No microphone samples. Check your input or choose Off." }
+        if !displayReady {
+            return L("No display frames. Check Screen Recording access, then reopen the app.",
+                     "未收到屏幕画面。请检查录屏权限，然后重新打开应用。")
+        }
+        if cameraMissing {
+            return L("No camera frames. Check your camera or choose Off.", "未收到摄像头画面。请检查摄像头或选择“关闭”。")
+        }
+        if microphoneMissing {
+            return L("No microphone samples. Check your input or choose Off.", "未收到麦克风音频。请检查输入设备或选择“关闭”。")
+        }
         return nil
     }
     static func storage(free: Int64, bitrate: Int, target: Int) -> Space {

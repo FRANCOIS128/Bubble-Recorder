@@ -254,6 +254,32 @@ struct SpeechWindow {
 final class VoiceTracker {
     var onWord: ((Int) -> Void)?
     var onError: ((String) -> Void)?
+    private(set) var lastFailure: Failure?
+
+    enum Failure {
+        case noScript, noMic, permission, unavailable, interrupted, format
+
+        var message: String {
+            switch self {
+            case .noScript:
+                return L("Add an English script first.", "请先添加英文讲稿。")
+            case .noMic:
+                return L("Enable a microphone to follow your speech.", "请启用麦克风后再使用语音跟读。")
+            case .permission:
+                return L("Allow Speech Recognition in System Settings → Privacy & Security.",
+                         "请在“系统设置 → 隐私与安全性”中允许语音识别。")
+            case .unavailable:
+                return L("On-device English (US) speech recognition is unavailable on this Mac.",
+                         "本机暂时无法识别美式英语。")
+            case .interrupted:
+                return L("On-device transcription could not continue. Check English (US) speech availability.",
+                         "本机语音识别已中断，请检查美式英语语音识别是否可用。")
+            case .format:
+                return L("The microphone format could not be converted for speech recognition.",
+                         "无法将麦克风音频转换为语音识别所需的格式。")
+            }
+        }
+    }
 
     private nonisolated let feed = SpeechFeed()
     private var alignment: ScriptAlignment?
@@ -268,7 +294,8 @@ final class VoiceTracker {
 
     func start(words: [String], at index: Int) {
         stop()
-        guard !words.isEmpty else { onError?("Add an English script first."); return }
+        lastFailure = nil
+        guard !words.isEmpty else { fail(.noScript); return }
         alignment = ScriptAlignment(words: words, at: index)
         rapidFailures = 0
         // Only the setup sheet may trigger a system permission dialog.
@@ -281,9 +308,10 @@ final class VoiceTracker {
         recognizer = nil
     }
 
-    private func fail(_ message: String) {
+    private func fail(_ failure: Failure) {
         stop()
-        onError?(message)
+        lastFailure = failure
+        onError?(failure.message)
     }
 
     private func endTask() {
@@ -298,12 +326,12 @@ final class VoiceTracker {
     private func begin() {
         guard alignment != nil, recognition == nil else { return }
         guard SFSpeechRecognizer.authorizationStatus() == .authorized else {
-            fail("Allow Speech Recognition in System Settings → Privacy & Security.")
+            fail(.permission)
             return
         }
         if recognizer == nil { recognizer = SFSpeechRecognizer(locale: Locale(identifier:"en-US")) }
         guard let recognizer, recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
-            fail("On-device English (US) speech recognition is unavailable on this Mac.")
+            fail(.unavailable)
             return
         }
         recognizer.queue = .main
@@ -333,7 +361,7 @@ final class VoiceTracker {
                 let fast = failed && ProcessInfo.processInfo.systemUptime - started < 3
                 self.rapidFailures = fast ? self.rapidFailures + 1 : 0
                 if self.rapidFailures > 3 {
-                    self.fail("On-device transcription could not continue. Check English (US) speech availability.")
+                    self.fail(.interrupted)
                     return
                 }
                 self.endTask()
@@ -343,7 +371,7 @@ final class VoiceTracker {
         feed.attach(request) { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, self.generation == token else { return }
-                self.fail("The microphone format could not be converted for speech recognition.")
+                self.fail(.format)
             }
         }
         // Renew before long utterances approach the system task time limit.

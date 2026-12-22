@@ -42,6 +42,18 @@ enum PlaybackTests {
         RunLoop.main.run(until: Date().addingTimeInterval(0.54))
         let point = p.currentIndex
         precondition(point >= 2 && point <= 4)
+        let saved = LanguageSettings.shared.selection
+        let play = view.subviews.compactMap { $0 as? NSButton }.first { $0.tag == 0 }!
+        let windowID = p.protectedID
+        for (option, title) in [(InterfaceLanguage.chinese,"暂停"),(.english,"Pause")] {
+            LanguageSettings.shared.selection = option
+            p.refreshLanguage()
+            precondition(play.accessibilityLabel() == title && play.toolTip == nil)
+            precondition(p.protectedID == windowID && p.playing && p.currentIndex == point && p.script.text == test)
+        }
+        LanguageSettings.shared.selection = saved
+        p.refreshLanguage()
+        print("PASS live prompter language switch without changing text, playback or window identity")
         p.setRecordingPaused(true)
         p.play()
         RunLoop.main.run(until: Date().addingTimeInterval(0.30))

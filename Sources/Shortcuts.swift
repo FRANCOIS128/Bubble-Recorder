@@ -42,14 +42,39 @@ private struct KeyCombo: Codable, Equatable {
 @MainActor
 final class Shortcuts: ObservableObject {
     var onAction: ((Int) -> Void)?
-    fileprivate static let titles = ["Start / Stop", "Pause / Resume", "Show / Hide Camera", "Mute / Unmute Mic",
-                                     "Show / Hide Script", "Play / Pause Script", "Retake"]
+    fileprivate static var titles: [String] {
+        [L("Start / Stop", "开始 / 停止录制"), L("Pause / Resume", "暂停 / 继续录制"),
+         L("Show / Hide Camera", "显示 / 隐藏摄像头"), L("Mute / Unmute Mic", "麦克风静音 / 取消静音"),
+         L("Show / Hide Script", "显示 / 隐藏提词器"), L("Play / Pause Script", "播放 / 暂停提词"), L("Retake", "重录")]
+    }
     private static let defaults = [KeyCombo(kVK_ANSI_R, "R"), KeyCombo(kVK_ANSI_P, "P"),
                                    KeyCombo(kVK_ANSI_B, "B"), KeyCombo(kVK_ANSI_M, "M"),
                                    KeyCombo(kVK_ANSI_T, "T"), KeyCombo(kVK_ANSI_L, "L"),
                                    KeyCombo(kVK_ANSI_R, "R", modifiers: controlKey | optionKey)]
     private static let storage = "recording.shortcuts.v1"
-    @Published private(set) var problem: String?
+    // Keep the reason so an existing warning switches language without
+    // unregistering hotkeys or interrupting a shortcut edit.
+    private enum Problem {
+        case global(OSStatus), unavailable([String]), invalid, duplicate(String, Int), conflict(String)
+    }
+    @Published private var problemReason: Problem?
+    var problem: String? {
+        switch problemReason {
+        case .global(let status):
+            return L("Global shortcuts are unavailable (\(status)).", "全局快捷键不可用（\(status)）。")
+        case .unavailable(let labels):
+            return L("Unavailable shortcuts: \(labels.joined(separator: ", ")). Choose another combination.",
+                     "快捷键 \(labels.joined(separator: "、")) 不可用。请更换组合键。")
+        case .invalid:
+            return L("Use two or more modifiers and a letter or number.", "请同时按下至少两个修饰键和一个字母或数字键。")
+        case .duplicate(let label, let index):
+            return L("\(label) is assigned to \(Self.titles[index]).", "\(label) 已用于“\(Self.titles[index])”。")
+        case .conflict(let label):
+            return L("\(label) is unavailable. Try a different combination.", "\(label) 不可用。请更换组合键。")
+        case nil:
+            return nil
+        }
+    }
     @Published fileprivate private(set) var editing: Int?
     @Published private var bindings: [KeyCombo]
     private var registrations = [Int: EventHotKeyRef]()
@@ -83,7 +108,7 @@ final class Shortcuts: ObservableObject {
             return noErr
         }, 2, &events, context, &handler)
         if status == noErr { registerAll() }
-        else { problem = "Global shortcuts are unavailable (\(status))." }
+        else { problemReason = .global(status) }
     }
 
     deinit {
@@ -125,13 +150,13 @@ final class Shortcuts: ObservableObject {
         for (index, combo) in bindings.enumerated() {
             registrations[index] = register(combo, index: index)
         }
-        problem = unavailable
+        problemReason = unavailable
     }
 
-    private var unavailable: String? {
+    private var unavailable: Problem? {
         let failed = bindings.indices.filter { registrations[$0] == nil }.map { label($0) }
         guard !failed.isEmpty else { return nil }
-        return "Unavailable shortcuts: " + failed.joined(separator: ", ") + ". Choose another combination."
+        return .unavailable(failed)
     }
 
     fileprivate func edit(_ index: Int) {
@@ -147,7 +172,7 @@ final class Shortcuts: ObservableObject {
             } else if let combo = KeyCombo(event: event) {
                 self.accept(combo)
             } else {
-                self.problem = "Use two or more modifiers and a letter or number."
+                self.problemReason = .invalid
             }
             return nil
         }
@@ -157,14 +182,14 @@ final class Shortcuts: ObservableObject {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         editing = nil
-        problem = unavailable
+        problemReason = unavailable
     }
 
     private func accept(_ combo: KeyCombo) {
         guard let index = editing else { return }
         if let duplicate = bindings.firstIndex(where: { $0.matches(combo) }) {
             if duplicate != index {
-                problem = "\(combo.label) is assigned to \(Self.titles[duplicate])."
+                problemReason = .duplicate(combo.label, duplicate)
                 return
             }
             if registrations[index] != nil {
@@ -174,7 +199,7 @@ final class Shortcuts: ObservableObject {
         }
         // Register first, so a collision never loses the previous shortcut.
         guard let newRef = register(combo, index: index) else {
-            problem = "\(combo.label) is unavailable. Try a different combination."
+            problemReason = .conflict(combo.label)
             return
         }
         if let old = registrations[index] { UnregisterEventHotKey(old) }
@@ -198,29 +223,31 @@ final class Shortcuts: ObservableObject {
 
 struct ShortcutSettings: View {
     @ObservedObject var keys: Shortcuts
+    @ObservedObject private var language = LanguageSettings.shared
 
     var body: some View {
+        let titles = Shortcuts.titles
         VStack(alignment: .leading, spacing: 11) {
             HStack {
-                Text("Global Shortcuts").font(.headline)
+                Text(L("Global Shortcuts", "全局快捷键")).font(.headline)
                 Spacer()
-                Button("Reset") { keys.reset() }.controlSize(.small)
+                Button(L("Reset", "恢复默认")) { keys.reset() }.controlSize(.small)
             }
-            ForEach(Shortcuts.titles.indices, id: \.self) { index in
+            ForEach(titles.indices, id: \.self) { index in
                 HStack {
-                    Text(Shortcuts.titles[index])
+                    Text(titles[index])
                     Spacer()
                     let selected = keys.editing == index
                     Button {
                         keys.edit(index)
                     } label: {
-                        Text(selected ? "Press keys…" : keys.label(index))
+                        Text(selected ? L("Press keys…", "请按组合键…") : keys.label(index))
                             .font(.system(size: 12, weight: .medium))
                             .frame(width: 86)
                     }
                     .buttonStyle(.bordered)
                     .tint(selected ? Color.accentColor : nil)
-                    .accessibilityLabel(Shortcuts.titles[index] + ", " + keys.label(index))
+                    .accessibilityLabel(titles[index] + L(", ", "，") + keys.label(index))
                 }
             }
             if let problem = keys.problem {
@@ -228,8 +255,9 @@ struct ShortcutSettings: View {
                     .foregroundStyle(.orange).font(.caption)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text(keys.editing == nil ? "Click a shortcut to change it." :
-                    "Hold at least two of ⌃ ⌥ ⇧ ⌘ and press a letter or digit. Esc cancels.")
+            Text(keys.editing == nil ? L("Click a shortcut to change it.", "点按快捷键即可更改。") :
+                    L("Hold at least two of ⌃ ⌥ ⇧ ⌘ and press a letter or digit. Esc cancels.",
+                      "按住 ⌃ ⌥ ⇧ ⌘ 中至少两个键，再按一个字母或数字键。按 Esc 取消。"))
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

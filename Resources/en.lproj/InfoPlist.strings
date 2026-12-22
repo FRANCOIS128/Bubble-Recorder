@@ -1,0 +1,5 @@
+"NSCameraUsageDescription" = "Preview the camera and include its circular image in your presentation video on this Mac.";
+"NSSpeechRecognitionUsageDescription" = "Follow your spoken English on this Mac. Your audio and script stay on your device.";
+"NSMicrophoneUsageDescription" = "Show your microphone level and record your narration on this Mac.";
+"NSScreenCaptureUsageDescription" = "Record your selected display for the local presentation video.";
+"NSDesktopFolderUsageDescription" = "Save your MP4 files to the Bubble Recordings folder on your desktop.";

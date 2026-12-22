@@ -7,7 +7,7 @@ echo "$scratch"
 build_prompt_test() {
     local name="$1"
     shift
-    xcrun swiftc -O -parse-as-library -target arm64-apple-macosx14.0 -module-cache-path "${BUBBLE_TEST_CACHE:-$scratch/Modules}" "$@" "Tests/$name.swift" -o "$scratch/$name"
+    xcrun swiftc -O -parse-as-library -target arm64-apple-macosx14.0 -module-cache-path "${BUBBLE_TEST_CACHE:-$scratch/Modules}" Sources/Language.swift "$@" "Tests/$name.swift" -o "$scratch/$name"
 }
 build_prompt_test PrompterPlaybackTest Sources/{Model,VoiceTracking,PromptPolicy,ScriptText,PromptPanel,Teleprompter}.swift
 "$scratch/PrompterPlaybackTest"

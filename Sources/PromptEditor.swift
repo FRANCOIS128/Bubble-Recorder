@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 import Speech
 
 struct PromptButton: View {
+    @ObservedObject private var language = LanguageSettings.shared
     @ObservedObject var studio: Studio
     @ObservedObject var prompt: Teleprompter
 
@@ -13,14 +14,14 @@ struct PromptButton: View {
                 prompt.editing = true
             } else { prompt.toggle() }
         } label: {
-            Label("Teleprompter",systemImage:"text.alignleft")
+            Label(L("Teleprompter", "提词器"),systemImage:"text.alignleft")
                 .font(.system(size:12,weight:.medium))
                 .padding(.vertical,5).padding(.horizontal,9)
                 .background(.primary.opacity(0.065),in:RoundedRectangle(cornerRadius:7))
                 .foregroundStyle(prompt.visible ? Color.accentColor : Color.primary)
         }
         .disabled(!studio.canChange && !(studio.recording && prompt.loaded))
-        .help(studio.canChange ? "Edit the private script" : "Show or hide teleprompter")
+        .help(studio.canChange ? L("Edit the private script", "编辑本地讲稿") : L("Show or hide teleprompter", "显示或隐藏提词器"))
         .sheet(isPresented:$prompt.editing) {
             PromptEditor(studio:studio,prompt:prompt)
         }
@@ -28,6 +29,7 @@ struct PromptButton: View {
 }
 
 private struct PromptEditor: View {
+    @ObservedObject private var language = LanguageSettings.shared
     @ObservedObject var studio: Studio
     @ObservedObject var prompt: Teleprompter
     @StateObject private var library: ScriptLibrary
@@ -41,11 +43,32 @@ private struct PromptEditor: View {
     @State private var fontSize: Double
     @State private var opacity: Double
     @State private var startWithRecording: Bool
-    @State private var error: String?
+    @State private var error: Issue?
     @State private var reading = false
     @State private var reset = false
     @State private var count = 0
     @State private var authorizing = false
+
+    private enum Issue {
+        case paste, empty, chooseMic, allowMic, allowSpeech, unavailable, failedImport(Error)
+
+        var message: String {
+            switch self {
+            case .paste: return L("Copy some text first.", "请先复制一些文本。")
+            case .empty: return L("Enter a script containing words.", "请输入包含文字的讲稿。")
+            case .chooseMic:
+                return L("Select a microphone in the recorder first.", "请先在主窗口选择麦克风。")
+            case .allowMic:
+                return L("Allow microphone access and select an input first.", "请先允许访问麦克风并选择输入设备。")
+            case .allowSpeech:
+                return L("Allow Speech Recognition or select Auto Scroll.", "请允许语音识别，或选择自动滚动。")
+            case .unavailable:
+                return L("On-device English (US) speech recognition is unavailable. Select Auto Scroll.",
+                         "本机暂时无法识别美式英语，请选择自动滚动。")
+            case .failedImport(let error): return error.localizedDescription
+            }
+        }
+    }
 
     init(studio:Studio,prompt:Teleprompter) {
         self.studio = studio
@@ -66,16 +89,16 @@ private struct PromptEditor: View {
         VStack(alignment:.leading,spacing:12) {
             HStack {
                 VStack(alignment:.leading,spacing:4) {
-                    Text("Invisible Teleprompter").font(.title3.weight(.semibold))
-                    Text("Your script stays out of Bubble Recorder videos.").font(.callout).foregroundStyle(.secondary)
+                    Text(L("Invisible Teleprompter", "隐形提词器")).font(.title3.weight(.semibold))
+                    Text(L("Your script stays out of Bubble Recorder videos.", "讲稿不会出现在 Bubble Recorder 录制的视频中。")).font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Paste") {
+                Button(L("Paste", "粘贴")) {
                     if let contents = NSPasteboard.general.string(forType:.string) {
                         library.replaceText(contents); error = nil
-                    } else { error = "Copy some text first." }
+                    } else { error = .paste }
                 }
-                Button { load() } label: { Label("Import…",systemImage:"doc.badge.plus") }
+                Button { load() } label: { Label(L("Import…", "导入…"),systemImage:"doc.badge.plus") }
             }
             scriptBar
             VStack(spacing:0) {
@@ -84,22 +107,23 @@ private struct PromptEditor: View {
                         .font(.system(size:15)).lineSpacing(4)
                         .scrollContentBackground(.hidden).padding(9)
                     if library.text.isEmpty {
-                        Text("Paste your English script here, or import TXT, Markdown or PDF.")
+                        Text(L("Paste your English script here, or import TXT, Markdown or PDF.", "在这里粘贴英文讲稿，或导入 TXT、Markdown 或 PDF 文件。"))
                             .font(.system(size:14)).foregroundStyle(.tertiary).padding(14).allowsHitTesting(false)
                     }
                 }
                 HStack {
-                    Text("\(count) words  ·  " + durationText(Int(ceil(Double(count)*60/wpm.rounded()))))
+                    let words = L(count == 1 ? "1 word" : "\(count) words", "\(count) 词")
+                    Text(words + "  ·  " + durationText(Int(ceil(Double(count)*60/wpm.rounded()))))
                         .monospacedDigit()
                     Spacer()
                     if library.saveError != nil {
-                        Label("Not saved", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                        Label(L("Not saved", "未保存"), systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                     } else if library.temporary {
-                        Text("Temporary script")
+                        Text(L("Temporary script", "临时讲稿"))
                     } else {
-                        Label(library.saving ? "Saving…" : "Autosaved on this Mac",
+                        Label(library.saving ? L("Saving…", "正在保存…") : L("Autosaved on this Mac", "已自动保存到本机"),
                               systemImage: library.saving ? "clock" : "lock")
-                            .help("Up to 20 previous versions are kept locally in Application Support.")
+                            .help(L("Up to 20 previous versions are kept locally in Application Support.", "本机的 Application Support 文件夹最多保留 20 个历史版本。"))
                     }
                 }.foregroundStyle(.secondary).font(.caption).padding(.horizontal,13).padding(.bottom,9)
             }.frame(height:175).background(.background,in:RoundedRectangle(cornerRadius:10))
@@ -108,43 +132,44 @@ private struct PromptEditor: View {
                     count = value.split(whereSeparator: { $0.isWhitespace }).count
                 }
             HStack {
-                Text("Reading mode").fontWeight(.medium)
+                Text(L("Reading mode", "提词模式")).fontWeight(.medium)
                 Spacer()
-                Picker("Reading mode",selection:$voiceMode) {
-                    Text("Auto Scroll").tag(false)
-                    Text("Voice Tracking").tag(true)
+                Picker(L("Reading mode", "提词模式"),selection:$voiceMode) {
+                    Text(L("Auto Scroll", "自动滚动")).tag(false)
+                    Text(L("Voice Tracking", "语音跟读")).tag(true)
                 }.pickerStyle(.segmented).labelsHidden().frame(width:252)
             }
             if voiceMode {
                 HStack {
                     Image(systemName:"waveform")
-                    Text("Follows spoken English on this Mac. Uses your selected mic, even when muted in the recording.")
+                    Text(L("Follows spoken English on this Mac. Uses your selected mic, even when muted in the recording.", "在本机识别英语并跟随朗读进度。录制时即使静音，跟读仍会使用所选麦克风。"))
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     Spacer()
                 }.frame(minHeight:32)
             } else {
                 HStack {
-                    Text("Reading speed").frame(width:113,alignment:.leading)
-                    Slider(value:$wpm,in:45...300).accessibilityLabel("Reading speed")
-                    Text("\(Int(wpm.rounded())) wpm").frame(width:74,alignment:.trailing).monospacedDigit()
+                    Text(L("Reading speed", "滚动速度")).frame(width:113,alignment:.leading)
+                    Slider(value:$wpm,in:45...300).accessibilityLabel(L("Reading speed", "滚动速度"))
+                    let rate = Int(wpm.rounded())
+                    Text(L("\(rate) wpm", "\(rate) 词/分")).lineLimit(1).frame(width:88,alignment:.trailing).monospacedDigit()
                 }.frame(minHeight:32)
             }
             HStack {
-                Text("Text size").frame(width:113,alignment:.leading)
-                Slider(value:$fontSize,in:16...60).accessibilityLabel("Text size")
-                Text("\(Int(fontSize.rounded())) pt").frame(width:74,alignment:.trailing).monospacedDigit()
+                Text(L("Text size", "字号")).frame(width:113,alignment:.leading)
+                Slider(value:$fontSize,in:16...60).accessibilityLabel(L("Text size", "字号"))
+                Text("\(Int(fontSize.rounded())) pt").lineLimit(1).frame(width:88,alignment:.trailing).monospacedDigit()
             }
             HStack {
-                Text("Opacity").frame(width:113,alignment:.leading)
-                Slider(value:$opacity,in:0.1...1).accessibilityLabel("Opacity")
-                Text("\(Int((opacity*100).rounded()))%").frame(width:74,alignment:.trailing).monospacedDigit()
+                Text(L("Opacity", "背景不透明度")).frame(width:113,alignment:.leading)
+                Slider(value:$opacity,in:0.1...1).accessibilityLabel(L("Opacity", "背景不透明度"))
+                Text("\(Int((opacity*100).rounded()))%").lineLimit(1).frame(width:88,alignment:.trailing).monospacedDigit()
             }
-            Text("Lower the opacity to see your slides. Option-scroll over the prompter to adjust it live.")
+            Text(L("Lower the opacity to see your slides. Option-scroll over the prompter to adjust it live.", "降低不透明度可透出幻灯片。按住 Option 在提词器上滚动即可实时调整。"))
                 .font(.caption).foregroundStyle(.secondary).padding(.top,-7)
             HStack {
-                Toggle("Start with recording",isOn:$startWithRecording)
+                Toggle(L("Start with recording", "录制时自动开始提词"),isOn:$startWithRecording)
                 Spacer()
-                Button(reset ? "Position reset" : "Reset Position") {
+                Button(reset ? L("Position reset", "位置已重置") : L("Reset Position", "重置位置")) {
                     reset = true
                 }.controlSize(.small).disabled(reset)
             }
@@ -153,20 +178,20 @@ private struct PromptEditor: View {
                 HStack {
                     Text(saveError).foregroundStyle(.orange).font(.callout).fixedSize(horizontal:false,vertical:true)
                     Spacer()
-                    Button("Copy Text") {
+                    Button(L("Copy Text", "复制文本")) {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(library.text, forType: .string)
                     }.controlSize(.small).disabled(library.text.isEmpty)
                     if library.canRetry {
-                        Button("Retry") { library.flush() }.controlSize(.small)
+                        Button(L("Retry", "重试")) { library.flush() }.controlSize(.small)
                     }
                 }
-            } else if let warning = error ?? (voiceMode ? prompt.notice : nil) {
+            } else if let warning = error?.message ?? (voiceMode ? prompt.notice : nil) {
                 HStack {
                     Text(warning).foregroundStyle(.orange).font(.callout).fixedSize(horizontal:false,vertical:true)
                     Spacer()
                     if voiceMode {
-                        Button("Privacy Settings") {
+                        Button(L("Privacy Settings", "隐私设置")) {
                             let key = !Access.microphone.allowed ? "Microphone" : "SpeechRecognition"
                             if let url = URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_"+key) {
                                 NSWorkspace.shared.open(url)
@@ -177,12 +202,12 @@ private struct PromptEditor: View {
             }
             HStack {
                 if prompt.visible {
-                    Button("Hide") { close(.hide) }
+                    Button(L("Hide", "隐藏")) { close(.hide) }
                 }
                 Spacer()
-                Button("Close") { close(.close) }.keyboardShortcut(.cancelAction)
-                    .help("Keep draft edits without changing the displayed script or reading settings")
-                Button("Show Prompter") { Task { await apply() } }
+                Button(L("Close", "关闭")) { close(.close) }.keyboardShortcut(.cancelAction)
+                    .help(L("Keep draft edits without changing the displayed script or reading settings", "保留草稿，不更改当前显示的讲稿或提词设置"))
+                Button(L("Show Prompter", "显示提词器")) { Task { await apply() } }
                     .keyboardShortcut(.defaultAction)
                     .disabled(library.text.rangeOfCharacter(from:.alphanumerics) == nil)
             }
@@ -195,18 +220,18 @@ private struct PromptEditor: View {
                 library.flush()
             }
             .onDisappear { if library.saving { library.flush() } }
-            .alert("Close with unsaved edits?", isPresented: $closingUnsaved) {
-                Button("Keep Editing", role: .cancel) {}
-                Button("Continue Anyway", role: .destructive) { finish(dismissal) }
+            .alert(L("Close with unsaved edits?", "有未保存的修改，仍要关闭吗？"), isPresented: $closingUnsaved) {
+                Button(L("Keep Editing", "继续编辑"), role: .cancel) {}
+                Button(L("Continue Anyway", "仍然关闭"), role: .destructive) { finish(dismissal) }
             } message: {
-                Text("Your edits could not be saved. Copy them before closing to avoid losing them.")
+                Text(L("Your edits could not be saved. Copy them before closing to avoid losing them.", "修改未能保存，请先复制讲稿，以免关闭后丢失。"))
             }
     }
 
     private var scriptBar: some View {
         HStack(spacing: 10) {
             Menu {
-                Button("New Script", systemImage: "doc.badge.plus") {
+                Button(L("New Script", "新建讲稿"), systemImage: "doc.badge.plus") {
                     library.newScript()
                     error = nil
                 }
@@ -222,30 +247,31 @@ private struct PromptEditor: View {
                     }
                 }
                 Divider()
-                Button("Delete This Script…", role: .destructive) { confirmingRemoval = true }
+                Button(L("Delete This Script…", "删除当前讲稿…"), role: .destructive) { confirmingRemoval = true }
                     .disabled(library.saveError != nil)
             } label: {
-                Label("Scripts", systemImage: "books.vertical")
+                Label(L("Scripts", "讲稿库"), systemImage: "books.vertical")
             }.fixedSize()
-            .confirmationDialog("Delete “\(library.current.name)” and its history?",
+            .confirmationDialog(L("Delete “\(library.current.name)” and its history?",
+                                  "删除“\(library.current.name)”及其所有历史版本吗？"),
                                 isPresented: $confirmingRemoval, titleVisibility: .visible) {
-                Button("Delete Script", role: .destructive) {
+                Button(L("Delete Script", "删除讲稿"), role: .destructive) {
                     if prompt.script.text == library.text { prompt.load("") }
                     library.removeCurrent()
                     library.flush()
                     error = nil
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(L("Cancel", "取消"), role: .cancel) {}
             } message: {
-                Text("The local copy and all its saved versions will be removed from this Mac.")
+                Text(L("The local copy and all its saved versions will be removed from this Mac.", "本机上的这份讲稿及其所有历史版本都将被删除。"))
             }
-            TextField("Script name", text: $library.title, prompt: Text(library.current.name))
+            TextField(L("Script name", "讲稿名称"), text: $library.title, prompt: Text(library.current.name))
                 .textFieldStyle(.roundedBorder).id(library.current.id)
-                .help("Name this script or use its first line")
+                .help(L("Name this script or use its first line", "为讲稿命名，留空则使用首行内容"))
             Button {
                 historyOpen = true
             } label: {
-                Label("History", systemImage: "clock.arrow.circlepath")
+                Label(L("History", "历史版本"), systemImage: "clock.arrow.circlepath")
             }.disabled(library.current.history.isEmpty)
                 .popover(isPresented: $historyOpen) { ScriptHistory(library: library) }
         }
@@ -265,7 +291,7 @@ private struct PromptEditor: View {
         case .close: break
         case .show:
             prompt.load(library.text)
-            guard prompt.loaded else { error = "Enter a script containing words."; return }
+            guard prompt.loaded else { error = .empty; return }
             prompt.voiceMode = voiceMode
             prompt.startWithRecording = startWithRecording
             prompt.fontSize = fontSize.rounded()
@@ -283,7 +309,7 @@ private struct PromptEditor: View {
         let dialog = NSOpenPanel()
         dialog.allowsMultipleSelection = false
         dialog.allowedContentTypes = [.plainText,.pdf] + ["md","markdown"].compactMap { UTType(filenameExtension:$0) }
-        dialog.prompt = "Import"
+        dialog.prompt = L("Import", "导入")
         guard dialog.runModal() == .OK, let url = dialog.url else { return }
         reading = true
         Task {
@@ -292,7 +318,7 @@ private struct PromptEditor: View {
                 let imported = try await Task.detached(priority:.userInitiated) { try ScriptText.load(url) }.value
                 library.newScript(title: url.deletingPathExtension().lastPathComponent, text: imported)
                 error = nil
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = .failedImport(error) }
         }
     }
 
@@ -300,13 +326,13 @@ private struct PromptEditor: View {
         authorizing = true
         defer { authorizing = false }
         if voiceMode {
-            guard studio.wantsMic else { error = "Select a microphone in the recorder first."; return }
+            guard studio.wantsMic else { error = .chooseMic; return }
             if AVCaptureDevice.authorizationStatus(for:.audio) == .notDetermined {
                 _ = await AVCaptureDevice.requestAccess(for:.audio)
             }
             studio.refresh()
             guard Access.microphone.allowed, !studio.mic.isEmpty else {
-                error = "Allow microphone access and select an input first."; return
+                error = .allowMic; return
             }
             if SFSpeechRecognizer.authorizationStatus() == .notDetermined {
                 await withCheckedContinuation { (reply:CheckedContinuation<Void,Never>) in
@@ -314,10 +340,10 @@ private struct PromptEditor: View {
                 }
             }
             guard SFSpeechRecognizer.authorizationStatus() == .authorized else {
-                error = "Allow Speech Recognition or select Auto Scroll."; return
+                error = .allowSpeech; return
             }
             guard SFSpeechRecognizer(locale:Locale(identifier:"en-US"))?.supportsOnDeviceRecognition == true else {
-                error = "On-device English (US) speech recognition is unavailable. Select Auto Scroll."; return
+                error = .unavailable; return
             }
         }
         close(.show)
@@ -325,6 +351,7 @@ private struct PromptEditor: View {
 }
 
 private struct ScriptHistory: View {
+    @ObservedObject private var language = LanguageSettings.shared
     @ObservedObject var library: ScriptLibrary
     @Environment(\.dismiss) private var dismiss
     @State private var selected: UUID?
@@ -332,13 +359,15 @@ private struct ScriptHistory: View {
     var body: some View {
         let history = library.current.history
         VStack(alignment: .leading, spacing: 12) {
-            Text("Version History").font(.headline)
+            Text(L("Version History", "历史版本")).font(.headline)
             if let revision = history.first(where: { $0.id == selected }) ?? history.first {
-                Picker("Version", selection: Binding(
+                Picker(L("Version", "版本"), selection: Binding(
                     get: { revision.id }, set: { selected = $0 }
                 )) {
                     ForEach(Array(history.enumerated()), id: \.element.id) { number, saved in
-                        Text("\(number + 1)  ·  \(saved.date.formatted(date: .abbreviated, time: .standard))")
+                        let format = Date.FormatStyle(date: .abbreviated, time: .standard,
+                                                      locale: Locale(identifier: L("en_US", "zh_CN")))
+                        Text("\(number + 1)  ·  \(saved.date.formatted(format))")
                             .tag(saved.id)
                     }
                 }.labelsHidden()
@@ -348,9 +377,9 @@ private struct ScriptHistory: View {
                         .textSelection(.enabled).padding(10)
                 }.id(revision.id).frame(height: 150).background(.background, in: RoundedRectangle(cornerRadius: 8))
                 HStack {
-                    Button("Cancel") { dismiss() }
+                    Button(L("Cancel", "取消")) { dismiss() }
                     Spacer()
-                    Button("Restore This Version") {
+                    Button(L("Restore This Version", "恢复此版本")) {
                         library.restore(revision)
                         library.flush()
                         dismiss()

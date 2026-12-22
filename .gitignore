@@ -18,6 +18,12 @@
 !/Resources/
 /Resources/*
 !/Resources/Info.plist
+!/Resources/en.lproj/
+/Resources/en.lproj/*
+!/Resources/en.lproj/InfoPlist.strings
+!/Resources/zh-Hans.lproj/
+/Resources/zh-Hans.lproj/*
+!/Resources/zh-Hans.lproj/InfoPlist.strings
 !/Resources/AppIcon.png
 !/Resources/AppIcon.icns
 !/Resources/AppIcon.iconset/

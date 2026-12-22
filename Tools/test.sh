@@ -7,11 +7,11 @@ compile() {
     xcrun swiftc -O -target arm64-apple-macosx14.0 -module-cache-path "$scratch/Modules" "$@"
 }
 echo "Test results in $scratch"
-compile Sources/{Model,Bubble}.swift Tests/Geometry/main.swift -o "$scratch/geometry"
+compile Sources/{Language,Model,Bubble}.swift Tests/Geometry/main.swift -o "$scratch/geometry"
 "$scratch/geometry"
-compile Sources/AudioMixer.swift Tests/AudioTest.swift -o "$scratch/audio"
+compile Sources/{Language,AudioMixer}.swift Tests/AudioTest.swift -o "$scratch/audio"
 "$scratch/audio" 300
-compile -DMOVIE_TEST Sources/{Model,Recorder,AudioMixer,Compositor}.swift Tests/{AudioTest,MovieTest}.swift -o "$scratch/record"
+compile -DMOVIE_TEST Sources/{Language,Model,Recorder,AudioMixer,Compositor}.swift Tests/{AudioTest,MovieTest}.swift -o "$scratch/record"
 compile Tests/Inspect.swift -o "$scratch/inspect"
 compile Tests/Recovery.swift -o "$scratch/recovery"
 "$scratch/record" 5 "$scratch/short"

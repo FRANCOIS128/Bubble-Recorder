@@ -4,7 +4,17 @@ A native macOS recorder for presentations and live demos. Capture one display wh
 
 **Apple silicon · macOS 14+ · Swift · SwiftUI · AppKit**
 
-## New in 1.2.0
+## Interface language · 界面语言（1.3.0）
+
+Choose the globe in the top right of the recorder, or **Language** in the app or menu bar menu. Choose **Follow System** (default), **简体中文**, or **English**. Changes take effect immediately and persist on this Mac. Active scripts, playback position, and recording settings are preserved.
+
+点击主窗口右上角的地球图标，或从应用菜单、菜单栏录制图标中打开 **语言**。可选 **跟随系统**（默认）、**简体中文** 或 **English**。切换立即生效，下次启动会保留选择。讲稿内容和朗读进度不变。
+
+The language setting applies to Bubble Recorder’s interface. Voice Tracking still follows spoken English (US). System dialogs, hardware names and OS errors may use the macOS language.
+
+此设置只切换界面语言。语音跟读仍识别美式英语，系统弹窗、设备名称和系统错误可能使用 macOS 的语言。
+
+## Presentation tools
 
 - **Retake.** Press ⌃⌥R to pause and rewind 5 seconds. Set a 5, 10 or 15 second interval in Recording settings, or choose a different interval in the menu bar. The timer and word position rewind together. Repeat to rewind further. Undo restores all cuts since the last pause. Return the slides to the right place, then press ⇧⌘P to resume. Stopping joins the remaining audio and video into one MP4. The complete source stays in **Original Takes** next to the edited movie. Submit only the edited MP4.
 - **Voice tracking.** Pause, repeat a sentence or skip ahead. Distinctive phrases can bring the highlight back to the right passage. Ambiguous or misheard phrases can still require a manual scroll.
@@ -38,10 +48,10 @@ The project uses macOS frameworks only. A local build is ad hoc signed. macOS ma
 
 ## Quick start · 快速上手
 
-1. 在 **Display** 选择演示所在的显示器，选择摄像头和麦克风，确认预览和音量条正常。
-2. 点 **Teleprompter**，粘贴或导入英文讲稿。选择 **Auto Scroll** 或 **Voice Tracking**，再点 **Show Prompter**。讲稿自动保存在本机，可在 **Scripts** 切换、**History** 恢复。
-3. 点 **Start Recording**。用 **Control + ← / →** 切换全屏应用。停止后可预览成片或在 Finder 中显示。
-4. 讲错时按 **⌃⌥R** 暂停并回退，调整幻灯片后按 **⇧⌘P** 继续。误按可在恢复前点 **Undo**。重录后的原片留在 **Original Takes**，请提交上一级目录的成片。
+1. 在 **显示器（Display）** 选择演示所在的显示器，选择摄像头和麦克风，确认预览和音量条正常。
+2. 点 **提词器（Teleprompter）**，粘贴或导入英文讲稿。选择 **自动滚动** 或 **语音跟读**，再点 **显示提词器**。讲稿自动保存在本机，可在 **讲稿库** 切换、**历史版本** 恢复。
+3. 点 **开始录制（Start Recording）**。用 **Control + ← / →** 切换全屏应用。停止后可预览成片或在 Finder 中显示。
+4. 讲错时按 **⌃⌥R** 暂停并回退，调整幻灯片后按 **⇧⌘P** 继续。误按可在恢复前点 **撤销（Undo）**。重录后的原片留在 **Original Takes**，请提交上一级目录的成片。
 5. 建议先试录一段。隐形提词只适用于 Bubble Recorder 自己导出的成片，其他应用的通知或讲稿窗口可能被录入。
 
 | Shortcut | Action |
