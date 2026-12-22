@@ -7,6 +7,9 @@
 
 /* Begin PBXBuildFile section */
 		C7D1EFCA9BBC5DDC8F9505A6 /* Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A5635D5C23560A9B3A647F /* Model.swift */; };
+		58B221EAFF9A4056855A0FEC /* ScriptLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0B38E54EE044F47826592D3 /* ScriptLibrary.swift */; };
+		3F6D07CB3F27463D830EDF6E /* RetakeExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCEA851EAA294AF4B5EC7B86 /* RetakeExporter.swift */; };
+		F588545023B640C0990CD5AD /* RecordingPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06C4333B8B604AA9BB7A58A5 /* RecordingPlan.swift */; };
 		26193BF856F3E97AFA0CB9D4 /* PromptCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D3F519EDEBD33C65D781BE7 /* PromptCheck.swift */; };
 		823D1D463A5561B1183147C9 /* PromptEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182A08E67339D3F0B1227BF8 /* PromptEditor.swift */; };
 		E018DC3ECDE7DA5AF12D7266 /* Teleprompter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2567763DC2E495816EBF5BDE /* Teleprompter.swift */; };
@@ -28,6 +31,9 @@
 
 /* Begin PBXFileReference section */
 		D1A5635D5C23560A9B3A647F /* Model.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Model.swift; sourceTree = "<group>"; };
+		D0B38E54EE044F47826592D3 /* ScriptLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptLibrary.swift; sourceTree = "<group>"; };
+		FCEA851EAA294AF4B5EC7B86 /* RetakeExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RetakeExporter.swift; sourceTree = "<group>"; };
+		06C4333B8B604AA9BB7A58A5 /* RecordingPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingPlan.swift; sourceTree = "<group>"; };
 		6D3F519EDEBD33C65D781BE7 /* PromptCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptCheck.swift; sourceTree = "<group>"; };
 		182A08E67339D3F0B1227BF8 /* PromptEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptEditor.swift; sourceTree = "<group>"; };
 		2567763DC2E495816EBF5BDE /* Teleprompter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Teleprompter.swift; sourceTree = "<group>"; };
@@ -73,6 +79,9 @@
 			isa = PBXGroup;
 			children = (
 							D1A5635D5C23560A9B3A647F /* Model.swift */,
+							D0B38E54EE044F47826592D3 /* ScriptLibrary.swift */,
+							FCEA851EAA294AF4B5EC7B86 /* RetakeExporter.swift */,
+							06C4333B8B604AA9BB7A58A5 /* RecordingPlan.swift */,
 							6D3F519EDEBD33C65D781BE7 /* PromptCheck.swift */,
 							182A08E67339D3F0B1227BF8 /* PromptEditor.swift */,
 							2567763DC2E495816EBF5BDE /* Teleprompter.swift */,
@@ -176,6 +185,9 @@
 			buildActionMask = 2147483647;
 			files = (
 							C7D1EFCA9BBC5DDC8F9505A6 /* Model.swift in Sources */,
+							58B221EAFF9A4056855A0FEC /* ScriptLibrary.swift in Sources */,
+							3F6D07CB3F27463D830EDF6E /* RetakeExporter.swift in Sources */,
+							F588545023B640C0990CD5AD /* RecordingPlan.swift in Sources */,
 							26193BF856F3E97AFA0CB9D4 /* PromptCheck.swift in Sources */,
 							823D1D463A5561B1183147C9 /* PromptEditor.swift in Sources */,
 							E018DC3ECDE7DA5AF12D7266 /* Teleprompter.swift in Sources */,
@@ -235,14 +247,14 @@
 			buildSettings = {
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
-				MARKETING_VERSION = 1.1.1;
+				MARKETING_VERSION = 1.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = studio.local.BubbleRecorder;
 				PRODUCT_MODULE_NAME = BubbleRecorder;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -255,14 +267,14 @@
 			buildSettings = {
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
-				MARKETING_VERSION = 1.1.1;
+				MARKETING_VERSION = 1.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = studio.local.BubbleRecorder;
 				PRODUCT_MODULE_NAME = BubbleRecorder;
 				PRODUCT_NAME = "$(TARGET_NAME)";

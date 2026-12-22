@@ -28,11 +28,15 @@ private struct MicMeter: View {
 
 struct MainView: View {
     @ObservedObject var studio: Studio
+    // Keep AppKit out of the SwiftUI / AVPlayerView constraint feedback loop
+    // when switching between setup, exporting and preview on macOS.
+    static let windowSize = NSSize(width:612,height:428)
     @ObservedObject var keys: Shortcuts
     @State private var editingBubble = false
     @State private var shortcuts = false
     @State private var options = false
     @State private var goal = false
+    @State private var checks = false
     private var s: Studio { studio }
     var body: some View {
         VStack(spacing:0) {
@@ -42,14 +46,39 @@ struct MainView: View {
                 header
                 HStack(spacing:22) {
                     cameraColumn.frame(width:218)
-                    deviceColumn.frame(maxWidth:.infinity)
+                    if let warning = studio.preflightWarning {
+                        VStack(alignment:.leading,spacing:14) {
+                            Label("Before recording",systemImage:"exclamationmark.triangle.fill")
+                                .font(.headline).foregroundStyle(.orange)
+                            Text(warning).fixedSize(horizontal:false,vertical:true)
+                            if s.wantsMic {
+                                Divider()
+                                HStack {
+                                    Text(s.muted ? "Muted" : "Microphone").font(.callout)
+                                    Spacer()
+                                    MicMeter(level:s.level)
+                                }
+                            }
+                        }.frame(maxWidth:.infinity,alignment:.leading)
+                    } else { deviceColumn.frame(maxWidth:.infinity) }
                 }.padding(.horizontal,22).padding(.bottom,20)
                 Divider()
-                footer.padding(.horizontal,22).padding(.vertical,17)
-                    .background(.primary.opacity(0.022))
+                if studio.preflightWarning != nil {
+                    HStack {
+                        Button("Back to Setup") { s.resolveCheck(false) }.keyboardShortcut(.cancelAction)
+                        Spacer()
+                        if s.wantsMic && s.muted {
+                            Button("Unmute & Record") { s.muted = false; s.resolveCheck(true) }
+                        }
+                        Button("Record Anyway") { s.resolveCheck(true) }.buttonStyle(.borderedProminent)
+                    }.frame(height:44).padding(.horizontal,22).padding(.vertical,17)
+                } else {
+                    footer.padding(.horizontal,22).padding(.vertical,17)
+                        .background(.primary.opacity(0.022))
+                }
             }
         }
-        .frame(width:612)
+        .frame(width:Self.windowSize.width,height:Self.windowSize.height)
         .background(.regularMaterial)
         .alert("Bubble Recorder",isPresented:Binding(get:{s.issue != nil},set:{ if !$0 { s.issue = nil } })) {
             if let permission = s.permission {
@@ -64,6 +93,11 @@ struct MainView: View {
             Text("Bubble Recorder").font(.system(size:19,weight:.semibold)).tracking(-0.45)
             Spacer()
             PromptButton(studio:s,prompt:s.prompt)
+            Button { checks.toggle() } label: {
+                Image(systemName:"checklist")
+            }.help("Recording check").accessibilityLabel("Recording check")
+                .disabled(!s.canChange)
+                .popover(isPresented:$checks) { CheckView(studio:s) }
             Button { shortcuts.toggle() } label: {
                 Image(systemName:keys.problem == nil ? "keyboard" : "exclamationmark.triangle")
                     .foregroundStyle(keys.problem == nil ? Color.secondary : .orange)
@@ -207,6 +241,13 @@ struct MainView: View {
             if s.recording {
                 Text(s.timeText).font(.system(size:18,weight:.medium,design:.rounded)).monospacedDigit()
                 Button(s.phase == .paused ? "Resume" : "Pause") { s.pause() }
+                if s.canUndoRetake {
+                    Button("Undo") { s.undoRetake() }.help("Undo retake")
+                } else {
+                    Button { s.retake(s.retakeSeconds) } label: {
+                        Image(systemName:"gobackward.\(s.retakeSeconds)")
+                    }.help("Retake the last \(s.retakeSeconds) seconds")
+                }
             } else {
                 Button { s.countdown.toggle() } label: {
                     Label("3 sec",systemImage:"timer").foregroundStyle(s.countdown ? Color.primary : .secondary)
@@ -259,6 +300,11 @@ private struct BubbleEditor: View {
             }
             Toggle("Mirror horizontally",isOn:$studio.style.mirror)
             Toggle("Shadow",isOn:$studio.style.shadow)
+            Toggle("Move away from pointer while recording",isOn:$studio.avoidPointer)
+            if studio.avoidPointer {
+                Text("Hold Option as you approach to drag or resize the camera.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }
             Toggle("Show floating camera",isOn:$studio.style.visible)
             Text("Drag to move. Scroll to resize. Hold Option when releasing to skip corner snapping.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
@@ -284,6 +330,50 @@ private struct GoalPicker: View {
     }
 }
 
+private struct CheckView: View {
+    @ObservedObject var studio: Studio
+    @State private var free: Int64?
+    @State private var recentSignal = false
+    var body: some View {
+        VStack(alignment:.leading,spacing:12) {
+            Text("Recording Check").font(.headline)
+            status("Screen",studio.screenGranted && studio.screen != nil ? "Allowed" : "Check access",
+                   studio.screenGranted && studio.screen != nil)
+            status("Camera",studio.wantsCamera ? (studio.cameraReady ? "Live" : "Check input") : "Off",
+                   !studio.wantsCamera || studio.cameraReady)
+            let heard = studio.micReady && !studio.muted && recentSignal
+            status("Microphone",!studio.wantsMic ? "Off" : studio.muted ? "Muted" : !studio.micReady ? "Check input" :
+                   heard ? "Signal detected" : "Speak to test", !studio.wantsMic || heard)
+            if studio.wantsMic { MicMeter(level:studio.level) }
+            if let free, let size = studio.size {
+                let ok = CaptureCheck.storage(free:free,bitrate:size.videoBitrate,target:studio.target) == .ready
+                status("Storage",ByteCountFormatter.string(fromByteCount:free,countStyle:.file) + " free",ok)
+            } else { status("Storage","Check on start",false) }
+            Divider()
+            Text("Start Recording checks live display frames, selected devices and space for your recording and retakes.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        }.padding(18).frame(width:310)
+        .onAppear {
+            recentSignal = studio.audioWarning == nil
+            var folder = studio.output
+            while !FileManager.default.fileExists(atPath:folder.path) && folder.path.count > 1 {
+                folder = folder.deletingLastPathComponent()
+            }
+            free = try? CaptureCheck.available(at:folder)
+        }
+        .onReceive(Timer.publish(every:1,on:.main,in:.common).autoconnect()) { _ in recentSignal = studio.audioWarning == nil }
+    }
+    private func status(_ label:String,_ detail:String,_ ok:Bool) -> some View {
+        HStack {
+            Image(systemName:ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                .foregroundStyle(ok ? Color.green : .orange)
+            Text(label)
+            Spacer()
+            Text(detail).foregroundStyle(.secondary)
+        }.font(.callout)
+    }
+}
+
 private struct Settings: View {
     @ObservedObject var studio: Studio
     let close: () -> Void
@@ -293,6 +383,15 @@ private struct Settings: View {
             Toggle("Include pointer",isOn:$studio.cursor).disabled(!studio.canChange)
             Toggle("3-second countdown",isOn:$studio.countdown).disabled(!studio.canChange)
             Toggle("Show floating controls",isOn:$studio.showHUD)
+            HStack {
+                Text("Retake")
+                Spacer()
+                Picker("Retake interval",selection:$studio.retakeSeconds) {
+                    ForEach([5,10,15],id:\.self) { Text("\($0)s").tag($0) }
+                }.pickerStyle(.segmented).labelsHidden().frame(width:166)
+            }
+            Text("\(studio.keys.label(6)) pauses and rewinds. Resume when ready. Unedited takes stay in Original Takes.")
+                .fixedSize(horizontal:false,vertical:true).font(.caption).foregroundStyle(.secondary)
             Divider()
             Text("Save to").font(.headline)
             Text(studio.output.path(percentEncoded:false)).lineLimit(2).truncationMode(.middle)
@@ -334,8 +433,12 @@ private struct MoviePreview: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ view: AVPlayerView, coordinator: ()) {
-        view.player?.pause()
-        view.player = nil
+        // AVKit changes constraints while detaching its controls. Let the
+        // hosting view finish the transition before invalidating the player.
+        DispatchQueue.main.async {
+            view.player?.pause()
+            view.player = nil
+        }
     }
 }
 
@@ -350,7 +453,11 @@ private struct Review: View {
                 Spacer()
                 Text(url.lastPathComponent).foregroundStyle(.secondary).lineLimit(1)
             }
-            MoviePreview(player:studio.video).frame(height:302).clipShape(RoundedRectangle(cornerRadius:10))
+            if studio.edited {
+                Label("Retakes joined. The unedited copy is in Original Takes.",systemImage:"film.stack")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            MoviePreview(player:studio.video).frame(height:studio.edited ? 273 : 302).clipShape(RoundedRectangle(cornerRadius:10))
             HStack {
                 Button("Open Video") { studio.video?.pause(); NSWorkspace.shared.open(url) }
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
@@ -371,6 +478,12 @@ struct HUDView: View {
             if studio.wantsMic {
                 Button { studio.action(3) } label: { Image(systemName:studio.muted ? "mic.slash.fill" : "mic.fill") }
                     .help("Mute / Unmute")
+            }
+            Button { studio.retake(studio.retakeSeconds) } label: {
+                Image(systemName:"gobackward.\(studio.retakeSeconds)")
+            }.help("Retake \(studio.retakeSeconds)s · \(studio.keys.label(6))")
+            if studio.canUndoRetake {
+                Button("Undo") { studio.undoRetake() }.help("Restore the cut before resuming")
             }
             Button { studio.pause() } label: { Image(systemName:studio.phase == .paused ? "play.fill" : "pause.fill") }
                 .help("Pause / Resume")

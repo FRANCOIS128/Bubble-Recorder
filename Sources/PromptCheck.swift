@@ -36,6 +36,8 @@ enum PromptCheck {
                     studio.prompt.editing = false
                 case "status":
                     print("Capture permission",CGPreflightScreenCaptureAccess())
+                    print("Speech permission",SFSpeechRecognizer.authorizationStatus() == .authorized)
+                    print("Camera permission",Access.camera.allowed,"Microphone permission",Access.microphone.allowed)
                 case "request":
                     if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
                     print("Capture permission",CGPreflightScreenCaptureAccess())

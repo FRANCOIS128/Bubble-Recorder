@@ -79,7 +79,7 @@ final class Recorder {
         writer = try AVAssetWriter(outputURL: paths.partial, fileType: .mp4)
         compositor = Compositor(size)
         mixer = audio ? AudioMixer() : nil
-        let rate = min(95_000_000, max(4_000_000, size.width * size.height * 5))
+        let rate = size.videoBitrate
         video = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: size.width,
             AVVideoHeightKey: size.height, AVVideoCompressionPropertiesKey: [
@@ -172,7 +172,7 @@ final class Recorder {
         } else { fail("Failed to append a video frame.") }
     }
 
-    func finish(at host: Double, completion: @escaping (Result<URL, Error>) -> Void) {
+    func finish(at host: Double, keepSource: Bool = false, completion: @escaping (Result<URL, Error>) -> Void) {
         queue.async { [self] in
             guard !stopped else { return }
             stopped = true
@@ -204,6 +204,10 @@ final class Recorder {
             writer.finishWriting { [self] in
                 guard writer.status == .completed else {
                     completion(.failure(writer.error ?? RecorderError("Finalizing failed. Check the partial recording.")))
+                    return
+                }
+                if keepSource {
+                    completion(.success(paths.partial))
                     return
                 }
                 do {

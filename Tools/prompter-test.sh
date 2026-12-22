@@ -15,6 +15,8 @@ build_prompt_test PrompterPolicyTest Sources/PromptPolicy.swift
 "$scratch/PrompterPolicyTest"
 build_prompt_test VoiceTest Sources/VoiceTracking.swift
 "$scratch/VoiceTest"
+build_prompt_test ScriptLibraryTest Sources/ScriptLibrary.swift
+"$scratch/ScriptLibraryTest"
 build_prompt_test ScriptTest Sources/ScriptText.swift
 "$scratch/ScriptTest"
 build_prompt_test PromptPanelTest Sources/PromptPanel.swift

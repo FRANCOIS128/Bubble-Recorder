@@ -26,7 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationDidFinishLaunching(_ notification: Notification) {
         studio = Studio()
         let content = NSHostingController(rootView:MainView(studio:studio,keys:studio.keys))
-        content.sizingOptions = [.preferredContentSize,.minSize,.maxSize]
+        content.sizingOptions = []
         window = NSWindow(contentViewController:content)
         window.title = "Bubble Recorder"
         window.titleVisibility = .hidden
@@ -35,9 +35,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.isReleasedWhenClosed = false
         window.isMovableByWindowBackground = true
         window.delegate = self
-        window.setContentSize(content.view.fittingSize)
+        window.setContentSize(MainView.windowSize)
         window.center()
-        panel = ControlsPanel(contentRect:NSRect(x:0,y:0,width:216,height:46),
+        panel = ControlsPanel(contentRect:NSRect(x:0,y:0,width:318,height:46),
             styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
         panel.backgroundColor = .clear
         panel.isOpaque = false
@@ -116,6 +116,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         var previous = ""
         while true {
             try? await Task.sleep(nanoseconds:500_000_000)
+            if studio.preflightWarning != nil {
+                studio.resolveCheck(false)
+                print("Rehearsal canceled by input or storage check.")
+            }
             if studio.phase == .review || studio.phase == .setup { break }
             guard studio.recording else { continue }
             if studio.elapsed % 10 == 0 || !studio.reminder.isEmpty {
@@ -202,7 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     @objc private func show() {
         if studio.canChange && !window.isVisible { studio.setup() }
-        if let view = window.contentView { window.setContentSize(view.fittingSize) }
+        if window.contentView?.bounds.size != MainView.windowSize { window.setContentSize(MainView.windowSize) }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps:true)
     }
@@ -252,14 +256,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                       studio.style.visible ? "Hide Camera" : "Show Camera",
                       studio.muted ? "Unmute Microphone" : "Mute Microphone",
                       studio.prompt.visible ? "Hide Teleprompter" : "Show Teleprompter",
-                      studio.prompt.playing ? "Pause Script" : "Play Script"]
+                      studio.prompt.playing ? "Pause Script" : "Play Script",
+                      "Retake last \(studio.retakeSeconds) seconds"]
         let enabled = [studio.phase == .review || studio.canChange || studio.phase == .counting || studio.recording,studio.recording,
                        studio.wantsCamera && studio.cameraReady,studio.wantsMic && studio.micReady,
                        studio.prompt.loaded && (studio.canChange || studio.recording),
-                       studio.prompt.visible && studio.phase != .paused]
+                       studio.prompt.visible && studio.phase != .paused,studio.recording]
         for (i,title) in titles.enumerated() {
             let item = menu.addItem(withTitle:title+"     "+studio.keys.label(i),action:#selector(control(_:)),keyEquivalent:"")
             item.tag = i; item.target = self; item.isEnabled = enabled[i] && !studio.prompt.editing
+        }
+        if studio.recording {
+            let sub = NSMenu()
+            let item = menu.addItem(withTitle:"Retake…",action:nil,keyEquivalent:"")
+            item.submenu = sub
+            for (index,seconds) in [5,10,15].enumerated() {
+                let choice = sub.addItem(withTitle:"Last \(seconds) seconds",action:#selector(control(_:)),keyEquivalent:"")
+                choice.tag = 8+index; choice.target = self
+            }
+            if studio.canUndoRetake {
+                let undo = menu.addItem(withTitle:"Undo Retake",action:#selector(control(_:)),keyEquivalent:"")
+                undo.tag = 7; undo.target = self
+            }
         }
         let toggle = menu.addItem(withTitle:"Floating Controls",action:#selector(toggleHUD),keyEquivalent:"")
         toggle.target = self

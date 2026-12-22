@@ -47,7 +47,8 @@ final class Teleprompter: ObservableObject {
         voice.onWord = { [weak self] index in
             guard let self, self.voiceMode, self.playing, self.loaded else { return }
             self.progress.seek(index,count:self.script.words.count,now:hostSeconds())
-            if index >= self.script.words.count - 1 { self.pause(); self.status = "End" }
+            // Keep listening so the presenter can repeat the last sentence.
+            self.status = index == self.script.words.count - 1 ? "End · Listening" : ""
             self.render()
         }
         voice.onError = { [weak self] message in
@@ -147,6 +148,11 @@ final class Teleprompter: ObservableObject {
             resumeAfterPause = false
             render()
         }
+    }
+    func returnToWord(_ index: Int) {
+        guard loaded else { return }
+        if recordPaused && status == "End" { resumeAfterPause = true }
+        seek(index)
     }
     func finish() {
         recordPaused = false

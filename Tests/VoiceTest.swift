@@ -58,6 +58,81 @@ enum VoiceTest {
         check("we can’t explain it all", [
             ("we can't", 1), ("we can’t explain", 2), ("we can’t explain it all", 4)
         ])
+        // During a restart, only the newly spoken words belong to the
+        // correction. A stale prefix or a single familiar word cannot rewind.
+        let intro = "let us compare both networks our baseline achieved"
+        check(intro + " good accuracy", [
+            (intro, 7), (intro, nil), ("let us compare", nil), (intro, nil),
+            (intro + " let", nil), (intro + " let us", nil),
+            (intro + " let us compare", 2), (intro + " let us compare", nil),
+            (intro + " let us compare both networks", 4),
+            (intro + " let us compare both networks our baseline", 6)
+        ])
+        check("our research question comes first the method follows", [
+            ("our research question comes first the method follows", 7),
+            ("<restart>", nil), ("our research", nil), ("our research question", 2),
+            ("our research question comes first", 4)
+        ])
+        let gap = (1...80).map { "point\($0)" }.joined(separator:" ")
+        check("first we evaluate " + gap + " next we demonstrate the application", [
+            ("first we evaluate", 2), ("first we evaluate next we", nil),
+            ("first we evaluate next we demonstrate", 85),
+            ("first we evaluate next we demonstrate the application", 87),
+            ("<restart>", nil), ("first we evaluate", 2)
+        ])
+        // Resolve repeated wording only when its continuation is unique.
+        check("welcome everyone " + gap + " the results show growth the results show decline", [
+            ("welcome everyone", 1), ("welcome everyone the results show", nil),
+            ("welcome everyone the results show decline", 89)
+        ])
+        check("our baseline model processes spectrograms before classification begins", [
+            ("our baseline", 1), ("our baseline model processes", 3),
+            ("our baseline model processes spectral grams", nil),
+            ("our baseline model processes spectral grams before classification", 6),
+            ("our baseline model processes spectral grams before classification", nil)
+        ])
+        // Two sentences may start identically. The next word disambiguates
+        // a speaker correcting the previous sentence from a normal continuation.
+        check("we compare both models we compare latency and speed", [
+            ("we compare both models", 3), ("we compare both models we compare", 5),
+            ("we compare both models we compare both", 2),
+            ("we compare both models we compare both models", 3)
+        ])
+        // Recognizer segmentation can differ from the spelling on a slide.
+        check("call the API once to identify a CNN", [
+            ("call the", 1), ("call the A P I", 2),
+            ("call the API once to identify a", 6), ("call the API once to identify a C.N.N.", 7)
+        ])
+        check("another start " + gap + " first we compare the classifiers", [
+            ("another start", 1), ("another start first we um compare", 84)
+        ])
+        // Background speech containing only function words isn't a cue.
+        check("welcome back " + gap + " this is the next demo", [
+            ("welcome back", 1), ("welcome back this is the", nil),
+            ("welcome back this is the next demo", 86)
+        ])
+        // A stray common word must not borrow evidence from a previous
+        // correctly recognized phrase to skip over several unheard words.
+        check("we can now compare random forest accuracy with our baseline", [
+            ("we can now compare", 3), ("we can now compare with", nil),
+            ("we can now compare random forest", 5)
+        ])
+        var segmented = ScriptAlignment(words: intro.split(separator: " ").map(String.init), at: 0)
+        precondition(segmented.consume(intro, speechStart: 0, speechEnd: 3.7) == 7)
+        precondition(segmented.consume("let us compare", speechStart: 0, speechEnd: 1.1) == nil)
+        precondition(segmented.consume("", speechStart: nil, speechEnd: nil) == nil)
+        precondition(segmented.consume("let us compare", speechStart: 5, speechEnd: 6.1) == 2)
+
+        // The old fixed 50 s boundary cut across a spoken sentence. Prefer a
+        // quiet gap and still renew on continuous speech before a full minute.
+        var window = SpeechWindow(started: 100)
+        window.lastSpeech = 149.8
+        precondition(!window.shouldRenew(at: 150))
+        precondition(window.shouldRenew(at: 152))
+        window.lastSpeech = 153.9
+        precondition(window.shouldRenew(at: 154))
+        let silent = SpeechWindow(started: 155)
+        precondition(!silent.shouldRenew(at: 156) && silent.shouldRenew(at: 200))
         let script = (1...700).map { "word\($0)" }
         var long = ScriptAlignment(words: script, at: 0)
         for n in 1...700 {
@@ -66,6 +141,6 @@ enum VoiceTest {
             let final = script[start..<n].joined(separator: " ")
             precondition(long.consume(final) == n - 1 && long.consume(final) == nil)
         }
-        print("PASS \(count) alignment cases and 700 cumulative partials across 6 utterances")
+        print("PASS \(count) alignment cases, pause / renewal boundaries and 700 cumulative partials across 6 utterances")
     }
 }

@@ -4,6 +4,14 @@ A native macOS recorder for presentations and live demos. Capture one display wh
 
 **Apple silicon · macOS 14+ · Swift · SwiftUI · AppKit**
 
+## New in 1.2.0
+
+- **Retake.** Press ⌃⌥R to pause and rewind 5 seconds. Set a 5, 10 or 15 second interval in Recording settings, or choose a different interval in the menu bar. The timer and word position rewind together. Repeat to rewind further. Undo restores all cuts since the last pause. Return the slides to the right place, then press ⇧⌘P to resume. Stopping joins the remaining audio and video into one MP4. The complete source stays in **Original Takes** next to the edited movie. Submit only the edited MP4.
+- **Voice tracking.** Pause, repeat a sentence or skip ahead. Distinctive phrases can bring the highlight back to the right passage. Ambiguous or misheard phrases can still require a manual scroll.
+- **Scripts.** Name and switch drafts, recover up to 20 earlier versions per script in History, and reopen the most recent draft in Teleprompter. Edits autosave locally. Show Prompter applies them to the overlay.
+- **Recording check.** Open the checklist before recording. Start verifies permissions, display frames, selected inputs, destination and disk space. Low signal, a muted microphone or low estimated space prompt a choice. The estimate accounts for keeping an unedited take.
+- **Pointer avoidance.** During recording the bubble moves to a nearby safe corner when the pointer lingers over it. Hold Option as you approach to move or resize it by hand. Turn it off in Camera Bubble. Your saved position is preserved.
+
 ## Recording
 
 - Choose a display, camera and microphone. Record at 30 fps using the original aspect ratio, with a 1080p preset or the display’s native resolution.
@@ -31,14 +39,16 @@ The project uses macOS frameworks only. A local build is ad hoc signed. macOS ma
 ## Quick start · 快速上手
 
 1. 在 **Display** 选择演示所在的显示器，选择摄像头和麦克风，确认预览和音量条正常。
-2. 点 **Teleprompter**，粘贴或导入英文讲稿。选择 **Auto Scroll** 或 **Voice Tracking**，再点 **Show Prompter**。退出应用前请自行保存原稿。
+2. 点 **Teleprompter**，粘贴或导入英文讲稿。选择 **Auto Scroll** 或 **Voice Tracking**，再点 **Show Prompter**。讲稿自动保存在本机，可在 **Scripts** 切换、**History** 恢复。
 3. 点 **Start Recording**。用 **Control + ← / →** 切换全屏应用。停止后可预览成片或在 Finder 中显示。
-4. 建议先试录一段。隐形提词只适用于 Bubble Recorder 自己导出的成片，其他应用的通知或讲稿窗口可能被录入。
+4. 讲错时按 **⌃⌥R** 暂停并回退，调整幻灯片后按 **⇧⌘P** 继续。误按可在恢复前点 **Undo**。重录后的原片留在 **Original Takes**，请提交上一级目录的成片。
+5. 建议先试录一段。隐形提词只适用于 Bubble Recorder 自己导出的成片，其他应用的通知或讲稿窗口可能被录入。
 
 | Shortcut | Action |
 | --- | --- |
 | ⇧⌘R | Start or stop recording |
 | ⇧⌘P | Pause or resume recording |
+| ⌃⌥R | Pause and rewind for a retake |
 | ⇧⌘B | Show or hide the camera |
 | ⇧⌘M | Mute or unmute the recorded microphone |
 | ⇧⌘T | Show or hide the script |
@@ -46,7 +56,7 @@ The project uses macOS frameworks only. A local build is ad hoc signed. macOS ma
 
 ## Privacy
 
-Media processing is local. No account or server is required. Muting the microphone in the movie leaves voice tracking active. Pause the script to stop recognition. Choose a local folder outside cloud sync if you want recordings to stay only on the Mac.
+Scripts and their history are saved as JSON in your private user folder at `~/Library/Application Support/Bubble Recorder/Scripts/`, without additional app-level encryption. Media processing is local. No account or server is required. Muting the microphone in the movie leaves voice tracking active. Pause the script to stop recognition. Choose a local folder outside cloud sync if you want recordings to stay only on the Mac.
 
 ## Tests
 
@@ -54,6 +64,7 @@ Run these commands from a macOS desktop session with Xcode installed.
 
 ```sh
 bash Tools/test.sh
+bash Tools/release-test.sh
 bash Tools/review-test.sh
 bash Tools/prompter-test.sh
 ```

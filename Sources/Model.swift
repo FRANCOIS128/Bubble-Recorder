@@ -33,6 +33,7 @@ struct MovieSize {
         width = max(2, Int((pixels.width * scale / 2).rounded()) * 2)
         height = max(2, Int((pixels.height * scale / 2).rounded()) * 2)
     }
+    var videoBitrate: Int { min(95_000_000, max(4_000_000, width * height * 5)) }
     func project(_ rect: CGRect) -> CGRect {
         let sx = CGFloat(width) / points.width, sy = CGFloat(height) / points.height
         let d = (rect.width * min(sx, sy)).rounded()

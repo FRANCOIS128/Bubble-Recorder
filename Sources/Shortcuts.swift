@@ -43,10 +43,11 @@ private struct KeyCombo: Codable, Equatable {
 final class Shortcuts: ObservableObject {
     var onAction: ((Int) -> Void)?
     fileprivate static let titles = ["Start / Stop", "Pause / Resume", "Show / Hide Camera", "Mute / Unmute Mic",
-                                     "Show / Hide Script", "Play / Pause Script"]
+                                     "Show / Hide Script", "Play / Pause Script", "Retake"]
     private static let defaults = [KeyCombo(kVK_ANSI_R, "R"), KeyCombo(kVK_ANSI_P, "P"),
                                    KeyCombo(kVK_ANSI_B, "B"), KeyCombo(kVK_ANSI_M, "M"),
-                                   KeyCombo(kVK_ANSI_T, "T"), KeyCombo(kVK_ANSI_L, "L")]
+                                   KeyCombo(kVK_ANSI_T, "T"), KeyCombo(kVK_ANSI_L, "L"),
+                                   KeyCombo(kVK_ANSI_R, "R", modifiers: controlKey | optionKey)]
     private static let storage = "recording.shortcuts.v1"
     @Published private(set) var problem: String?
     @Published fileprivate private(set) var editing: Int?
@@ -59,7 +60,7 @@ final class Shortcuts: ObservableObject {
     init() {
         if let data = UserDefaults.standard.data(forKey: Self.storage),
            let saved = try? JSONDecoder().decode([KeyCombo].self, from: data),
-           (saved.count == 4 || saved.count == Self.defaults.count), saved.allSatisfy({ $0.modifiers.nonzeroBitCount >= 2 }) {
+           (saved.count == 4 || saved.count == 6 || saved.count == Self.defaults.count), saved.allSatisfy({ $0.modifiers.nonzeroBitCount >= 2 }) {
             bindings = saved + Self.defaults.dropFirst(saved.count)
         } else {
             bindings = Self.defaults

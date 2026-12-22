@@ -1,21 +1,42 @@
 import AVFoundation
 import Speech
 
-/// Align suffixes of the recognizer's *revisable* transcript to a nearby part
-/// of the script. Never count a repeated partial as newly spoken words.
+/// Short local alignment tolerates missing/misheard words. A distinctive
+/// three-word sequence can relocate to another sentence anywhere in the script.
 struct ScriptAlignment {
     private let script: [String]
+    private let anchors: [[String]: Int]
+    private let acronyms: Set<String>
+    private let fillers: Set<String>
     private var cursor: Int
     private var previous: [String] = []
     private var previousCount = 0
+    private var confirmedThrough = 0
+    private var lastSpeechEnd: TimeInterval?
 
     init(words: [String], at index: Int) {
         script = words.map(Self.normalize)
+        acronyms = Set(words.filter {
+            (2...8).contains($0.count) && $0.allSatisfy(\.isUppercase)
+        }.map(Self.normalize))
+        fillers = Set(["um", "uh", "erm", "hmm"]).subtracting(script)
         cursor = min(words.count, max(0, index)) - 1
+        var positions: [[String]: Int] = [:]
+        for i in script.indices where i >= 2 {
+            let key = Array(script[i-2...i])
+            guard key.contains(where: { !Self.common.contains($0) }) else { continue }
+            // Repeated phrases are ambiguous until a more specific word arrives.
+            positions[key] = positions[key] == nil ? i : -1
+        }
+        anchors = positions
     }
 
     private static let numerals = ["zero","one","two","three","four","five","six","seven","eight","nine",
         "ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen","twenty"]
+    private static let common: Set<String> = [
+        "a", "an", "and", "are", "as", "at", "by", "for", "from", "i", "in", "is", "it", "of",
+        "on", "or", "our", "so", "that", "the", "this", "to", "we", "will", "with", "you"
+    ]
     private static func normalize(_ token: String) -> String {
         let key = token.lowercased().filter { $0.isLetter || $0.isNumber }
         if let n = numerals.firstIndex(of: key) { return String(n) }
@@ -25,15 +46,46 @@ struct ScriptAlignment {
     mutating func newUtterance() {
         previous.removeAll(keepingCapacity: true)
         previousCount = 0
+        confirmedThrough = 0
+        lastSpeechEnd = nil
     }
 
-    mutating func consume(_ partial: String) -> Int? {
-        guard cursor + 1 < script.count else { return nil }
+    private func spokenWords(_ partial: String) -> [String] {
         let tokens = partial.split {
             !$0.isLetter && !$0.isNumber && $0 != "'" && $0 != "’"
+        }.map { Self.normalize(String($0)) }.filter { !$0.isEmpty && !fillers.contains($0) }
+        guard !acronyms.isEmpty else { return tokens }
+        // Join spelled letters only for abbreviations present in the script.
+        var words: [String] = []
+        var i = 0
+        while i < tokens.count {
+            var word = tokens[i], candidate = word
+            var next = i + 1
+            if word.count == 1 {
+                for j in next..<min(tokens.count, i + 8) {
+                    guard tokens[j].count == 1 else { break }
+                    candidate += tokens[j]
+                    if acronyms.contains(candidate) { word = candidate; next = j + 1 }
+                }
+            }
+            words.append(word)
+            i = next
         }
+        return words
+    }
+
+    mutating func consume(_ partial: String, speechStart: TimeInterval? = nil,
+                          speechEnd: TimeInterval? = nil) -> Int? {
+        guard !script.isEmpty else { return nil }
+        // A pause can start a new transcript within the same recognition task.
+        // An overlapping audio range instead means a revised partial.
+        if let start = speechStart, let lastSpeechEnd, start > lastSpeechEnd + 0.2 {
+            newUtterance()
+        }
+        if let end = speechEnd, end > 0 { lastSpeechEnd = max(lastSpeechEnd ?? 0, end) }
+        let tokens = spokenWords(partial)
         // Bound retained recognition text even on a long, unbroken monologue.
-        let suffix = tokens.suffix(32).map { Self.normalize(String($0)) }
+        let suffix = Array(tokens.suffix(32))
         let offset = tokens.count - suffix.count
         let sharedStart = offset - (previousCount - previous.count)
         var changed = 0
@@ -43,8 +95,21 @@ struct ScriptAlignment {
         previousCount = tokens.count
         let before = cursor
         for i in changed..<suffix.count where !suffix[i].isEmpty {
+            let end = offset + i + 1
+            if i >= 2, let anchor = anchors[Array(suffix[i-2...i])], anchor >= 0 {
+                // Apple's partial hypotheses can shrink and grow again.
+                // Only rewind on *new* speech, never on a revised old prefix.
+                if anchor >= cursor || end > confirmedThrough {
+                    cursor = anchor
+                    confirmedThrough = max(confirmedThrough, end)
+                }
+                continue
+            }
             let phrase = suffix[max(0, i-11)...i]
-            if let matched = match(phrase), matched > cursor { cursor = matched }
+            if let matched = match(phrase), matched > cursor {
+                cursor = matched
+                confirmedThrough = max(confirmedThrough, end)
+            }
         }
         return cursor == before ? nil : cursor
     }
@@ -53,7 +118,7 @@ struct ScriptAlignment {
         // Local sequence alignment. A correctly recognized pair or phrase can
         // bridge skips. Earlier candidates remain eligible so a repeated phrase
         // doesn't advance to another copy further down the page.
-        let low = max(0, cursor - 13), high = min(script.count, cursor + 33)
+        let low = max(0, cursor - 13), high = min(script.count, cursor + 11)
         var prior = Array(repeating: 0, count: high-low+1)
         var row = prior
         for word in phrase {
@@ -69,8 +134,12 @@ struct ScriptAlignment {
         for j in low..<high where script[j] == phrase.last {
             let ahead = j - cursor
             let evidence = prior[j-low+1]
-            if ahead > 10 && evidence < 10 { continue }
-            if ahead > 2 && evidence < 6 { continue }
+            if ahead > 2 {
+                guard evidence >= 6, phrase.count >= 2,
+                      script[j-1] == phrase[phrase.endIndex-2],
+                      !Self.common.contains(script[j-1]) || !Self.common.contains(script[j])
+                else { continue }
+            }
             let rank = 10 * evidence - abs(ahead - 1)
             if rank > best { best = rank; winner = j }
         }
@@ -169,6 +238,18 @@ private final class SpeechFeed: @unchecked Sendable {
     }
 }
 
+struct SpeechWindow {
+    let started: TimeInterval
+    var lastSpeech: TimeInterval?
+
+    func shouldRenew(at time: TimeInterval) -> Bool {
+        // Look for a pause from 45 s onwards. Leave headroom for on-device
+        // recognizer limits even when someone is speaking continuously.
+        let age = time - started
+        return age >= 54 || (age >= 45 && time - (lastSpeech ?? started) >= 1.5)
+    }
+}
+
 @MainActor
 final class VoiceTracker {
     var onWord: ((Int) -> Void)?
@@ -181,6 +262,7 @@ final class VoiceTracker {
     private var timer: Task<Void,Never>?
     private var generation = 0
     private var rapidFailures = 0
+    private var window = SpeechWindow(started: 0)
 
     nonisolated func append(_ sample: CMSampleBuffer) { feed.append(sample) }
 
@@ -233,13 +315,20 @@ final class VoiceTracker {
         alignment?.newUtterance()
         let token = generation
         let started = ProcessInfo.processInfo.systemUptime
+        window = SpeechWindow(started: started)
         recognition = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            let text = result?.bestTranscription.formattedString
+            let transcript = result?.bestTranscription
+            let text = transcript?.formattedString
+            let first = transcript?.segments.first?.timestamp
+            let end = transcript?.segments.last.map { $0.timestamp + $0.duration }
             let failed = error != nil
             let finished = result?.isFinal == true || failed
             Task { @MainActor [weak self] in
                 guard let self, self.generation == token else { return }
-                if let text, let index = self.alignment?.consume(text) { self.onWord?(index) }
+                if let text, !text.isEmpty { self.window.lastSpeech = ProcessInfo.processInfo.systemUptime }
+                if let text, let index = self.alignment?.consume(text, speechStart: first, speechEnd: end) {
+                    self.onWord?(index)
+                }
                 guard finished, self.generation == token else { return }
                 let fast = failed && ProcessInfo.processInfo.systemUptime - started < 3
                 self.rapidFailures = fast ? self.rapidFailures + 1 : 0
@@ -258,7 +347,7 @@ final class VoiceTracker {
             }
         }
         // Renew before long utterances approach the system task time limit.
-        schedule(after: 50)
+        schedule(after: 45)
     }
 
     private func schedule(after seconds: UInt64) {
@@ -267,6 +356,10 @@ final class VoiceTracker {
             do { try await Task.sleep(nanoseconds: seconds * 1_000_000_000) }
             catch { return }
             guard let self, self.generation == token, self.alignment != nil else { return }
+            if self.recognition != nil && !self.window.shouldRenew(at: ProcessInfo.processInfo.systemUptime) {
+                self.schedule(after: 1)
+                return
+            }
             self.endTask()
             self.begin()
         }

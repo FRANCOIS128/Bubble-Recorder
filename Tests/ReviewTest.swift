@@ -16,12 +16,12 @@ final class ReviewTest: NSObject, NSApplicationDelegate {
             do {
                 let studio = Studio()
                 let content = NSHostingController(rootView:MainView(studio:studio,keys:studio.keys))
-                content.sizingOptions = [.preferredContentSize,.minSize,.maxSize]
+                content.sizingOptions = []
                 let window = NSWindow(contentViewController:content)
                 window.isReleasedWhenClosed = false
                 window.styleMask = [.titled,.closable,.miniaturizable]
                 studio.present = {
-                    window.setContentSize(content.view.fittingSize)
+                    window.setContentSize(MainView.windowSize)
                     window.orderFrontRegardless()
                     window.displayIfNeeded()
                 }
@@ -30,14 +30,15 @@ final class ReviewTest: NSObject, NSApplicationDelegate {
                 studio.present?()
                 try await Task.sleep(nanoseconds:200_000_000)
                 let directory = URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true)
-                for i in 1...4 {
+                try await studio.exerciseChecks()
+                for i in 1...6 {
                     try await studio.exerciseStop(in:directory,cycle:i)
                     precondition(window.isVisible && window.contentView!.bounds.height > 300)
                     studio.setup()
                     try await Task.sleep(nanoseconds:150_000_000)
                     precondition(studio.phase == .setup && studio.video == nil && studio.file == nil)
                 }
-                print("PASS four stop > preview > playback > setup cycles (including stop while paused)")
+                print("PASS six stop > preview > playback > setup cycles including retake, undo, resume and paused stop")
                 fflush(stdout)
                 NSApp.terminate(nil)
             } catch { print("FAIL",error); exit(1) }

@@ -62,6 +62,20 @@ final class Studio: ObservableObject {
     private var generation = 0
     private var lastCamera = "", lastMic = ""
     private var lastRemaining = 0
+    private var check = CaptureCheck()
+    private var timeline = RetakeTimeline()
+    private var bookmarks = WordHistory()
+    private var undoPoint: (timeline:RetakeTimeline, word:Int)?
+    @Published private(set) var preflightWarning: String?
+    @Published private(set) var canUndoRetake = false
+    @Published private(set) var edited = false
+    @Published var avoidPointer = true {
+        didSet {
+            prefs.set(avoidPointer,forKey:"avoidPointer")
+            bubble.avoidsPointer = recording && avoidPointer
+        }
+    }
+    @Published var retakeSeconds = 5 { didSet { prefs.set(retakeSeconds,forKey:"retakeSeconds") } }
     private var recorder: Recorder?
     private var captureSize: MovieSize?
     private var player: AVPlayer?
@@ -100,6 +114,10 @@ final class Studio: ObservableObject {
     @Published var micGranted = false
     @Published var showHUD = true { didSet { prefs.set(showHUD,forKey:"hud"); refreshHUD() } }
 
+    var audioWarning: String? {
+        check.audioWarning(at:hostSeconds(), enabled:wantsMic, muted:muted)
+    }
+
     var recording: Bool { phase == .recording || phase == .paused }
     var screen: NSScreen? { screens.first { $0.displayID == display } }
     var size: MovieSize? {
@@ -114,7 +132,7 @@ final class Studio: ObservableObject {
         switch phase {
         case .counting: return "Cancel Countdown  ·  \(remaining)"
         case .preparing: return "Preparing…"
-        case .saving: return "Saving…"
+        case .saving: return edited ? "Joining takes…" : "Saving…"
         case .recording, .paused: return "Stop Recording"
         default: return "Start Recording"
         }
@@ -122,8 +140,11 @@ final class Studio: ObservableObject {
 
     init() {
         prefs.register(defaults:["countdown":true,"cursor":true,"hud":true,"mirror":true,"shadow":true,
-                                 "diameter":176.0,"border":3.0,"target":300])
+                                 "avoidPointer":true,"retakeSeconds":5,"diameter":176.0,"border":3.0,"target":300])
         if let path = prefs.string(forKey:"output") { output = URL(fileURLWithPath:path, isDirectory:true) }
+        avoidPointer = prefs.bool(forKey:"avoidPointer")
+        let seconds = prefs.integer(forKey:"retakeSeconds")
+        retakeSeconds = [5,10,15].contains(seconds) ? seconds : 5
         cursor = prefs.bool(forKey:"cursor")
         native = prefs.bool(forKey:"native")
         countdown = prefs.bool(forKey:"countdown")
@@ -168,6 +189,7 @@ final class Studio: ObservableObject {
             let value = AudioMixer.level(buffer)
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.previewing, self.lastMic == id, self.wantsMic else { return }
+                self.check.observe(value, at:t)
                 if !self.micReady { self.micReady = true }
                 let shown = self.muted ? 0 : max(value, self.level * 0.90)
                 if abs(self.level-shown) > 0.025 || shown == 0 && self.level > 0 { self.level = shown }
@@ -214,6 +236,7 @@ final class Studio: ObservableObject {
         player?.pause()
         player = nil
         file = nil
+        resetRetakes()
         phase = .setup
         previewing = true
         refresh()
@@ -224,6 +247,7 @@ final class Studio: ObservableObject {
         lastCamera = ""; lastMic = ""
         inputs.configure(camera:nil,mic:nil)
         frames.select(camera:"",mic:"")
+        check = CaptureCheck()
         cameraReady = false; micReady = false; level = 0
         bubble.close()
     }
@@ -239,6 +263,7 @@ final class Studio: ObservableObject {
         }
         if micID != lastMic {
             prompt.microphoneChanged()
+            check = CaptureCheck()
             lastMic = micID
             level = 0; micReady = false
         }
@@ -298,12 +323,16 @@ final class Studio: ObservableObject {
             if !previewing { setup() }
             prompt.toggle()
         case 5: if prompt.visible { prompt.action(0) }
+        case 6: retake(retakeSeconds)
+        case 7: undoRetake()
+        case 8,9,10: retake((i-7)*5)
         default: break
         }
     }
     func begin() {
         guard canChange, !uiCheck, !prompt.editing else { return }
         if !previewing { setup(); present?() }
+        resetRetakes()
         prompt.prepare()
         generation += 1
         let token = generation
@@ -326,19 +355,37 @@ final class Studio: ObservableObject {
             do {
                 try FileManager.default.createDirectory(at:output,withIntermediateDirectories:true)
                 guard FileManager.default.isWritableFile(atPath:output.path) else { throw RecorderError("Choose a writable save folder.") }
+                let space = CaptureCheck.storage(free:try CaptureCheck.available(at:output),
+                                                 bitrate:size.videoBitrate,target:target)
+                guard space != .blocked else {
+                    throw RecorderError("Less than 100 MB available. Choose a folder with more free space.")
+                }
                 frames.set(screen:nil)
                 try await inputs.startScreen(display:display,width:size.width,height:size.height,cursor:cursor,systemAudio:system,promptWindow:prompt.protectedID)
+                let waitStart = hostSeconds()
                 for _ in 0..<150 {
                     guard token == generation else { return }
                     let t = hostSeconds(), times = frames.timestamps
                     if frames.latest.0 != nil && (!wantsCamera || (cameraReady && abs(t - times.face) < 2))
-                        && (!wantsMic || (micReady && abs(t - times.mic) < 2)) { break }
+                        && (!wantsMic || (micReady && abs(t - times.mic) < 2
+                            && (muted || audioWarning == nil || t - waitStart > 1.5))) { break }
                     try await Task.sleep(nanoseconds:50_000_000)
                 }
                 guard token == generation else { return }
-                guard frames.latest.0 != nil else { throw RecorderError("No display frames. Check Screen Recording access, then reopen the app.") }
-                guard !wantsCamera || (cameraReady && abs(hostSeconds() - frames.timestamps.face) < 2) else { throw RecorderError("No camera frames. Check the selected camera or choose Off.") }
-                guard !wantsMic || (micReady && abs(hostSeconds() - frames.timestamps.mic) < 2) else { throw RecorderError("No microphone audio. Check your input or choose Off.") }
+                try requireStreams()
+                var warnings = [String]()
+                if let audioWarning { warnings.append(audioWarning) }
+                if space == .low {
+                    warnings.append("Space may run out before your target or while joining a retake. Consider another folder.")
+                }
+                if !warnings.isEmpty {
+                    preflightWarning = warnings.joined(separator:"\n\n")
+                    present?()
+                    while preflightWarning != nil && generation == token {
+                        try await Task.sleep(nanoseconds:100_000_000)
+                    }
+                    guard token == generation else { return }
+                }
                 if countdown {
                     phase = .counting
                     for count in [3,2,1] {
@@ -348,6 +395,7 @@ final class Studio: ObservableObject {
                     }
                 }
                 guard self.screen?.frame == screen.frame, self.size?.points == size.points else { throw RecorderError("Display changed. Try again.") }
+                try requireStreams()
                 let movie = try Recorder(directory:output, size:size, frames:frames, audio:wantsMic || system)
                 movie.onError = { [weak self] reason in
                     DispatchQueue.main.async { [weak self] in
@@ -362,9 +410,11 @@ final class Studio: ObservableObject {
                 clock = RecordingClock(start:start)
                 lastRemaining = target+1; reminder = ""; elapsed = 0
                 phase = .recording
+                bubble.avoidsPointer = avoidPointer
                 activity = ProcessInfo.processInfo.beginActivity(options:[.userInitiated,.idleDisplaySleepDisabled],reason:"Recording presentation")
                 dismiss?()
                 prompt.didStart()
+                bookmarks.note(prompt.currentIndex,at:0)
                 refreshHUD()
                 let timer = Timer(timeInterval:0.2,repeats:true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
                 self.timer = timer
@@ -374,6 +424,21 @@ final class Studio: ObservableObject {
             }
         }
     }
+    private func requireStreams() throws {
+        let now = hostSeconds(), times = frames.timestamps
+        if let problem = check.problem(cameraMissing:wantsCamera && (!cameraReady || abs(now - times.face) >= 2),
+                                       microphoneMissing:wantsMic && (!micReady || abs(now - times.mic) >= 2),
+                                       displayReady:frames.latest.0 != nil) {
+            throw RecorderError(problem)
+        }
+    }
+
+    func resolveCheck(_ proceed: Bool) {
+        guard phase == .preparing, preflightWarning != nil else { return }
+        preflightWarning = nil
+        if !proceed { cancel() }
+    }
+
     private func resetIfNeeded(_ token: Int) {
         if generation == token { phase = .setup; refresh(); present?() }
     }
@@ -383,7 +448,9 @@ final class Studio: ObservableObject {
         let times = frames.timestamps
         if wantsMic && t - times.mic > 5 { failure("Microphone input stopped. Check the device before continuing."); return }
         if wantsCamera && t - times.face > 5 { failure("Camera input stopped. Reconnect the device before continuing."); return }
-        let seconds = Int(clock.time(at:t))
+        let sourceTime = clock.time(at:t)
+        if phase == .recording { bookmarks.note(prompt.currentIndex,at:sourceTime) }
+        let seconds = timeline.frames(at:sourceTime) / 30
         if seconds != elapsed { elapsed = seconds }
         let remain = target - elapsed
         if target > 0, let threshold = [10,30].first(where: { lastRemaining > $0 && remain <= $0 }) {
@@ -394,6 +461,43 @@ final class Studio: ObservableObject {
         lastRemaining = remain
         if !reminder.isEmpty && t >= expiry { reminder = ""; refreshHUD() }
     }
+    private func resetRetakes() {
+        timeline = RetakeTimeline()
+        bookmarks = WordHistory()
+        undoPoint = nil
+        canUndoRetake = false
+        edited = false
+    }
+
+    func retake(_ seconds: Int) {
+        guard recording, [5,10,15].contains(seconds), let clock,
+              timeline.frames(at:clock.time(at:hostSeconds())) > 0 else { return }
+        if phase == .recording { pause() }
+        guard let raw = self.clock?.time(at:hostSeconds()) else { return }
+        if undoPoint == nil { undoPoint = (timeline, prompt.currentIndex) }
+        canUndoRetake = true
+        let start = timeline.rewind(seconds:seconds, at:raw)
+        if let index = bookmarks.index(at:start) { prompt.returnToWord(index) }
+        updateCut(at:raw)
+    }
+
+    func undoRetake() {
+        guard phase == .paused, let undoPoint, let clock else { return }
+        timeline = undoPoint.timeline
+        prompt.returnToWord(undoPoint.word)
+        self.undoPoint = nil
+        canUndoRetake = false
+        updateCut(at:clock.time(at:hostSeconds()))
+    }
+
+    private func updateCut(at raw: Double) {
+        edited = !timeline.cuts.isEmpty
+        elapsed = timeline.frames(at:raw) / 30
+        lastRemaining = target - elapsed
+        reminder = ""
+        if canUndoRetake { hud?(screen) } else { refreshHUD() }
+    }
+
     func pause() {
         guard recording else { return }
         let t = hostSeconds()
@@ -401,10 +505,17 @@ final class Studio: ObservableObject {
         recorder?.togglePause(at:t)
         phase = phase == .paused ? .recording : .paused
         prompt.setRecordingPaused(phase == .paused)
+        if phase == .recording {
+            undoPoint = nil
+            canUndoRetake = false
+            if let clock { bookmarks.note(prompt.currentIndex,at:clock.time(at:t)) }
+            refreshHUD()
+        }
     }
     func cancel(closing: Bool = false) {
         guard phase == .counting || phase == .preparing else { return }
         generation += 1
+        preflightWarning = nil
         phase = .saving
         Task {
             await inputs.stopScreen()
@@ -431,21 +542,28 @@ final class Studio: ObservableObject {
         previewing = false
         bubble.close()
         inputs.configure(camera:nil,mic:nil)
-        recorder.finish(at:t) { [weak self] result in
+        let plan = timeline
+        let end = RetakeTimeline.frame(clock?.time(at:t) ?? 0)
+        let hasCuts = !plan.cuts.isEmpty
+        let destination = recorder.paths.final
+        if hasCuts { present?() }
+        recorder.finish(at:t,keepSource:hasCuts) { [weak self] result in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 await self.inputs.stopScreen()
                 self.releaseDevices()
                 self.frames.set(screen:nil)
                 self.recorder = nil
-                if let activity = self.activity { ProcessInfo.processInfo.endActivity(activity); self.activity = nil }
-                switch result {
-                case .success(let url): self.review(url)
-                case .failure(let error):
+                do {
+                    let source = try result.get()
+                    let file = hasCuts ? try await RetakeExporter.finish(source:source,final:destination,timeline:plan,end:end) : source
+                    self.review(file)
+                } catch {
                     self.phase = .setup
                     self.issue = error.localizedDescription
                     self.present?()
                 }
+                if let activity = self.activity { ProcessInfo.processInfo.endActivity(activity); self.activity = nil }
                 self.finished?()
             }
         }
