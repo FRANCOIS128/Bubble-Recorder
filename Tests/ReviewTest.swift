@@ -31,6 +31,7 @@ final class ReviewTest: NSObject, NSApplicationDelegate {
                 try await Task.sleep(nanoseconds:200_000_000)
                 let directory = URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true)
                 try await studio.exerciseChecks()
+                try studio.exercisePresentation()
                 for i in 1...6 {
                     try await studio.exerciseStop(in:directory,cycle:i)
                     precondition(window.isVisible && window.contentView!.bounds.height > 300)

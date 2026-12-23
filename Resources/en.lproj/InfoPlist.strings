@@ -3,3 +3,4 @@
 "NSMicrophoneUsageDescription" = "Show your microphone level and record your narration on this Mac.";
 "NSScreenCaptureUsageDescription" = "Record your selected display for the local presentation video.";
 "NSDesktopFolderUsageDescription" = "Save your MP4 files to the Bubble Recordings folder on your desktop.";
+"NSAppleEventsUsageDescription" = "Read the current PowerPoint slide number to follow your script. Bubble Recorder does not change your slides.";

@@ -232,6 +232,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSApp.activate(ignoringOtherApps:true)
     }
     @objc private func control(_ sender: NSMenuItem) { studio.action(sender.tag) }
+    @objc private func leaveScene() { studio.selectScene(nil) }
+    @objc private func selectPage(_ sender:NSMenuItem) { studio.prompt.goToPage(sender.tag) }
+    @objc private func automation() {
+        if let url = URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
+            NSWorkspace.shared.open(url)
+        }
+    }
     @objc private func openMovie() { studio.openMovie() }
     @objc private func toggleHUD() { studio.showHUD.toggle() }
     @objc private func quit() { NSApp.terminate(nil) }
@@ -303,6 +310,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if studio.canUndoRetake {
                 let undo = menu.addItem(withTitle:L("Undo Retake", "撤销重录"),action:#selector(control(_:)),keyEquivalent:"")
                 undo.tag = 7; undo.target = self
+            }
+        }
+        if studio.recording || studio.canChange {
+            let cameras = NSMenu()
+            cameras.autoenablesItems = false
+            let scenes = menu.addItem(withTitle:L("Camera scenes","摄像头场景"),action:nil,keyEquivalent:"")
+            scenes.submenu = cameras
+            scenes.isEnabled = studio.wantsCamera && !studio.prompt.editing
+            for (index,scene) in CameraScene.allCases.enumerated() {
+                let option = cameras.addItem(withTitle:scene.title + "     " + studio.keys.label(7+index),
+                                             action:#selector(control(_:)),keyEquivalent:"")
+                option.target = self
+                option.isEnabled = !studio.recording || studio.cameraReady || scene == .screenOnly
+                option.tag = 11+index
+                option.state = studio.bubble.scene == scene ? .on : .off
+            }
+            let normal = cameras.addItem(withTitle:L("Exit scene","退出场景"),action:#selector(leaveScene),keyEquivalent:"")
+            normal.target = self
+            normal.isEnabled = studio.bubble.scene != nil
+            if studio.prompt.hasPages && studio.prompt.visible {
+                let pages = NSMenu()
+                pages.autoenablesItems = false
+                let item = menu.addItem(withTitle:L("Script pages","分页提词"),action:nil,keyEquivalent:"")
+                item.submenu = pages
+                item.isEnabled = !studio.prompt.editing
+                if studio.followSlides {
+                    pages.addItem(withTitle:studio.follow.message,action:nil,keyEquivalent:"").isEnabled = false
+                    if studio.follow.status == .blocked || studio.follow.status == .needsPermission {
+                        pages.addItem(withTitle:L("Automation settings…","自动化权限设置…"),action:#selector(automation),keyEquivalent:"").target = self
+                    }
+                    pages.addItem(.separator())
+                }
+                for (index,name) in [L("Previous","上一页"),L("Next","下一页"),L("Jump to Demo","跳至 Demo 台词")].enumerated() {
+                    let jump = pages.addItem(withTitle:name + "     " + studio.keys.label(11+index),action:#selector(control(_:)),keyEquivalent:"")
+                    jump.target = self
+                    jump.tag = 15+index
+                    if index == 0 { jump.isEnabled = studio.prompt.currentPageIndex > 0 }
+                    if index == 1 { jump.isEnabled = studio.prompt.currentPageIndex+1 < studio.prompt.script.pages.count }
+                    if index == 2 { jump.isEnabled = studio.prompt.script.pages.contains(where:{ $0.isDemo }) }
+                }
+                pages.addItem(.separator())
+                for (index,page) in studio.prompt.script.pages.enumerated() {
+                    let name = page.isDemo ? "Demo" : page.slideNumber.map { L("Slide \($0)","第 \($0) 页") } ?? L("Opening","开场")
+                    let option = pages.addItem(withTitle:name,action:#selector(selectPage(_:)),keyEquivalent:"")
+                    option.tag = index
+                    option.target = self
+                    option.state = studio.prompt.currentPageIndex == index ? .on : .off
+                }
             }
         }
         let toggle = menu.addItem(withTitle:L("Floating Controls", "悬浮控制栏"),action:#selector(toggleHUD),keyEquivalent:"")

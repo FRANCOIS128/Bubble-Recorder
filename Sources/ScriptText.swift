@@ -1,10 +1,19 @@
 import Foundation
 import PDFKit
 
+struct ScriptPage: Equatable {
+    let title: String
+    let slideNumber: Int?
+    let isDemo: Bool
+    let wordRange: Range<Int>
+    let textRange: NSRange
+}
+
 /// All ranges, including those after an emoji or a combining mark, are in the
 /// UTF-16 coordinate space used by NSTextStorage. Never normalize text in place.
 struct ScriptText {
     let text: String
+    let pages: [ScriptPage]
     let words: [String]
     let wordRanges: [NSRange]
     let sentences: [NSRange]
@@ -13,6 +22,11 @@ struct ScriptText {
 
     private static let token = try! NSRegularExpression(
         pattern: #"[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['’][\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*"#
+    )
+    // A heading must occupy its own line. Inline citations and other brackets
+    // remain speech. Keep the original heading in the editor, never in Speech.
+    private static let heading = try! NSRegularExpression(
+        pattern: #"(?im)^\h*(?:#{1,6}\h+)?\[\h*((?:slide\h+([0-9]{1,7})|(demo))(?:\h*[-–—:：]\h*[^\]\r\n]+)?)\h*\]\h*$"#
     )
     private static let ending = try! NSRegularExpression(pattern: #"[.!?。！？…]+[)\]}»”’"']*"#)
     private static let abbreviations: Set<String> = [
@@ -24,7 +38,32 @@ struct ScriptText {
     init(_ raw: String) {
         let source = raw as NSString
         let full = NSRange(location: 0, length: source.length)
-        let ranges = Self.token.matches(in: raw, range: full).map(\.range)
+        let headings = Self.heading.matches(in:raw,range:full)
+        var pages = [ScriptPage](), ranges = [NSRange]()
+        // The leading section preserves any opening remarks before Slide 1.
+        // Empty headings have no addressable word and are skipped.
+        for section in 0...headings.count {
+            let heading = section == 0 ? nil : headings[section-1]
+            let start = heading.map { NSMaxRange($0.range) } ?? 0
+            let end = section < headings.count ? headings[section].range.location : source.length
+            let body = NSRange(location:start,length:end-start)
+            let firstWord = ranges.count
+            ranges.append(contentsOf:Self.token.matches(in:raw,range:body).map(\.range))
+            guard !headings.isEmpty, ranges.count > firstWord else { continue }
+            let nonSpace = CharacterSet.whitespacesAndNewlines.inverted
+            let first = source.rangeOfCharacter(from:nonSpace,range:body).location
+            let last = NSMaxRange(source.rangeOfCharacter(from:nonSpace,options:.backwards,range:body))
+            let title = heading.map { source.substring(with:$0.range(at:1)).trimmingCharacters(in:.whitespaces) } ?? ""
+            let number = heading.flatMap { match -> Int? in
+                let digits = match.range(at:2)
+                return digits.location == NSNotFound ? nil : Int(source.substring(with:digits))
+            }
+            pages.append(ScriptPage(title:title,slideNumber:number,
+                                    isDemo:heading.map { $0.range(at:3).location != NSNotFound } ?? false,
+                                    wordRange:firstWord..<ranges.count,
+                                    textRange:NSRange(location:first,length:last-first)))
+        }
+        self.pages = pages
         let tokens = ranges.map(source.substring(with:))
         var spans: [NSRange] = [], starts: [Int] = [], indices: [Int] = []
         var i = 0

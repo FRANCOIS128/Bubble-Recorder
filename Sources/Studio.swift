@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import AVFoundation
 import ScreenCaptureKit
 
@@ -59,6 +60,65 @@ final class Studio: ObservableObject {
     let bubble = BubbleController()
     private let inputs = Inputs()
     private let portrait = PortraitBlur()
+    let follow = PresentationSync()
+    private var promptObservation: AnyCancellable?
+    private var beforeDemo: (number: Int, word: Int)?
+    @Published var followSlides = true {
+        didSet { prefs.set(followSlides,forKey:"followSlides"); syncFollowing() }
+    }
+    @Published var sceneFollowsPage = false {
+        didSet { prefs.set(sceneFollowsPage,forKey:"sceneFollowsPage") }
+    }
+    @Published var eyeContact = false {
+        didSet { prefs.set(eyeContact,forKey:"eyeContact"); updateEyes() }
+    }
+    @Published var eyeStrength = 0.7 {
+        didSet { prefs.set(eyeStrength,forKey:"eyeStrength"); updateEyes() }
+    }
+    private func updateEyes() { portrait.setEyeContact(eyeContact ? eyeStrength : 0) }
+    private func syncFollowing() {
+        let active = !uiCheck && followSlides && prompt.visible && !prompt.editing && prompt.hasPages
+        if !active { beforeDemo = nil }
+        follow.setActive(active)
+    }
+    func selectScene(_ scene:CameraScene?) {
+        guard canChange || recording else { return }
+        if recording && !cameraReady && scene != .screenOnly { return }
+        if let scene { style = bubble.applyScene(scene,current:style) }
+        else { style = bubble.leaveScene(current:style) }
+    }
+    func setCameraVisible(_ visible: Bool) {
+        guard wantsCamera, !visible || !recording || cameraReady else { return }
+        var next = style
+        if visible && bubble.scene == .screenOnly { next = bubble.leaveScene(current:next) }
+        next.visible = visible
+        style = next
+    }
+    private func matchCamera() {
+        guard sceneFollowsPage, wantsCamera, style.visible, bubble.scene != .screenOnly, let page = prompt.currentPage else { return }
+        let scene: CameraScene = page.isDemo ? .demo : .ppt
+        if bubble.scene != scene { selectScene(scene) }
+    }
+    @discardableResult func followSelection(_ selection: PresentationRoute.Selection) -> Bool {
+        guard prompt.hasPages, prompt.visible, !prompt.editing else { return false }
+        let matched: Bool
+        switch selection {
+        case .demo:
+            let original = prompt.currentPage?.slideNumber
+            let index = prompt.currentIndex
+            matched = prompt.syncDemo()
+            if matched, let original { beforeDemo = (original,index) }
+        case .slide(let number):
+            let restore = prompt.currentPage?.isDemo == true ? beforeDemo : nil
+            matched = prompt.syncSlide(number)
+            if matched {
+                if let restore, restore.number == number { prompt.returnToWord(restore.word) }
+                beforeDemo = nil
+            }
+        }
+        if matched { matchCamera() }
+        return matched
+    }
     private var mouseMonitor: Any?
     @Published var autoZoom = false { didSet { prefs.set(autoZoom,forKey:"autoZoom") } }
     @Published var clickRings = false { didSet { prefs.set(clickRings,forKey:"clickRings") } }
@@ -71,7 +131,7 @@ final class Studio: ObservableObject {
         }
     }
     @Published var postProcessing = false
-    var effectsEnabled: Bool { autoZoom || clickRings || (voiceEnhancement && wantsMic) || (backgroundBlur && wantsCamera) }
+    var effectsEnabled: Bool { autoZoom || clickRings || (voiceEnhancement && wantsMic) || ((backgroundBlur || eyeContact) && wantsCamera) }
     private let frames = Frames()
     private let route = AudioRoute()
     private let prefs = UserDefaults.standard
@@ -170,6 +230,7 @@ final class Studio: ObservableObject {
         return MovieSize(points: screen.frame.size, pixels: screen.pixelSize, native: native)
     }
     var wantsCamera: Bool { camera != "off" }
+    private var needsCamera: Bool { wantsCamera && style.visible }
     var wantsMic: Bool { mic != "off" }
     var canChange: Bool { phase == .setup }
     var timeText: String { durationText(elapsed) }
@@ -184,12 +245,17 @@ final class Studio: ObservableObject {
     }
 
     init() {
-        prefs.register(defaults:["countdown":true,"cursor":true,"hud":true,"mirror":true,"shadow":true,
+        prefs.register(defaults:["eyeStrength":0.7,"followSlides":true,"countdown":true,"cursor":true,"hud":true,"mirror":true,"shadow":true,
                                  "zoomFactor":1.5,"avoidPointer":true,"retakeSeconds":5,"diameter":176.0,"border":3.0,"target":300])
         if let path = prefs.string(forKey:"output") { output = URL(fileURLWithPath:path, isDirectory:true) }
         avoidPointer = prefs.bool(forKey:"avoidPointer")
         let seconds = prefs.integer(forKey:"retakeSeconds")
         retakeSeconds = [5,10,15].contains(seconds) ? seconds : 5
+        eyeStrength = min(1,max(0.1,prefs.double(forKey:"eyeStrength")))
+        eyeContact = prefs.bool(forKey:"eyeContact")
+        followSlides = prefs.bool(forKey:"followSlides")
+        sceneFollowsPage = prefs.bool(forKey:"sceneFollowsPage")
+        updateEyes()
         autoZoom = prefs.bool(forKey:"autoZoom")
         clickRings = prefs.bool(forKey:"clickRings")
         zoomFactor = min(2,max(1.25,prefs.double(forKey:"zoomFactor")))
@@ -223,7 +289,21 @@ final class Studio: ObservableObject {
         bubble.onMove = { [weak self] _ in self?.syncPlacement() }
         bubble.onResize = { [weak self] d in self?.style.diameter = d }
         bubble.onHide = { [weak self] in self?.style.visible = false }
-        keys.onAction = { [weak self] i in self?.action(i) }
+        // Actions 7–10 are the legacy undo and menu-only retake commands.
+        keys.onAction = { [weak self] i in self?.action(i < 7 ? i : i+4) }
+        follow.onSelection = { [weak self] in self?.followSelection($0) ?? false }
+        follow.allowRequest = { [weak self] in self?.canChange == true }
+        follow.canPoll = { [weak self] in self?.canChange == true || self?.phase == .recording }
+        prompt.onPageChange = { [weak self] _ in
+            self?.beforeDemo = nil
+            self?.matchCamera()
+        }
+        // Diagnostics own their own start/stop cycle. A queued visibility
+        // notification must not cancel a manually started presentation check.
+        if !uiCheck {
+            promptObservation = prompt.$visible.combineLatest(prompt.$editing, prompt.$script)
+                .receive(on:DispatchQueue.main).sink { [weak self] _ in self?.syncFollowing() }
+        }
         inputs.onScreen = { [frames] buffer, _ in frames.set(screen:buffer) }
         inputs.onCamera = { [weak self,frames,portrait] buffer, t, id in
             portrait.submit(buffer,time:t,id:id) { [weak self,frames] image, time, cameraID in
@@ -250,6 +330,12 @@ final class Studio: ObservableObject {
             }
         }
         inputs.onSystem = { [route] sample, t in route.current?.audio(sample,host:t,microphone:false) }
+        inputs.onCameraError = { [weak self] message in
+            guard let self else { return }
+            self.cameraReady = false
+            self.updateBubble()
+            if self.needsCamera { self.failure(message) }
+        }
         inputs.onError = { [weak self] message in self?.failure(message) }
     }
 
@@ -298,6 +384,7 @@ final class Studio: ObservableObject {
     func releaseDevices() {
         stopMonitoringClicks()
         portrait.reset()
+        follow.setActive(false)
         prompt.finish()
         previewing = false
         lastCamera = ""; lastMic = ""
@@ -328,7 +415,7 @@ final class Studio: ObservableObject {
         updateBubble()
     }
     private func saveStyle() {
-        prefs.set(Double(style.diameter), forKey:"diameter")
+        if bubble.scene == nil { prefs.set(Double(style.diameter), forKey:"diameter") }
         prefs.set(Double(style.border), forKey:"border")
         prefs.set(style.shadow, forKey:"shadow")
         prefs.set(style.mirror, forKey:"mirror")
@@ -341,7 +428,7 @@ final class Studio: ObservableObject {
         return s
     }
     func syncPlacement() {
-        frames.set(placement: Placement(rect:bubble.rect, style:effectiveStyle))
+        frames.set(placement:bubble.placement)
     }
     func updateBubble() {
         guard let screen, previewing else { return }
@@ -373,7 +460,7 @@ final class Studio: ObservableObject {
         switch i {
         case 0: if recording { stop() } else if phase == .counting { cancel() } else if phase == .review { setup(); begin() } else if canChange { begin() }
         case 1: pause()
-        case 2: if wantsCamera { style.visible.toggle() }
+        case 2: setCameraVisible(!style.visible)
         case 3: if wantsMic { muted.toggle() }
         case 4:
             guard (canChange || recording), prompt.loaded else { return }
@@ -383,6 +470,14 @@ final class Studio: ObservableObject {
         case 6: retake(retakeSeconds)
         case 7: undoRetake()
         case 8,9,10: retake((i-7)*5)
+        case 11...14:
+            guard wantsCamera else { return }
+            selectScene(CameraScene.allCases[i-11])
+        case 15...17:
+            guard prompt.visible, prompt.hasPages, canChange || recording else { return }
+            if i == 15 { prompt.previousPage() }
+            if i == 16 { prompt.nextPage() }
+            if i == 17 { followSelection(.demo) }
         default: break
         }
     }
@@ -390,6 +485,7 @@ final class Studio: ObservableObject {
         guard canChange, !uiCheck, !prompt.editing, !postProcessing else { return }
         if !previewing { setup(); present?() }
         resetRetakes()
+        if prompt.visible { matchCamera() }
         prompt.prepare()
         generation += 1
         let token = generation
@@ -398,13 +494,13 @@ final class Studio: ObservableObject {
         Task {
             guard await request(.screen),
                   token == generation else { resetIfNeeded(token); return }
-            if wantsCamera, !(await request(.camera)) { resetIfNeeded(token); return }
+            if needsCamera, !(await request(.camera)) { resetIfNeeded(token); return }
             if wantsMic, !(await request(.microphone)) { resetIfNeeded(token); return }
             guard token == generation else { return }
             phase = .setup
             refresh()
             guard let screen, let size else { issue = L("Choose an available display.", "请选择可用的显示器。"); return }
-            guard (!wantsCamera || !camera.isEmpty) && (!wantsMic || !mic.isEmpty) else {
+            guard (!needsCamera || !camera.isEmpty) && (!wantsMic || !mic.isEmpty) else {
                 issue = L("No device found. Connect it or select Off in the device menu.", "找不到设备。请连接设备，或在设备菜单中选择“关闭”。"); return
             }
             captureSize = size
@@ -423,7 +519,7 @@ final class Studio: ObservableObject {
                 for _ in 0..<150 {
                     guard token == generation else { return }
                     let t = hostSeconds(), times = frames.timestamps
-                    if frames.latest.0 != nil && (!wantsCamera || (cameraReady && abs(t - times.face) < 2))
+                    if frames.latest.0 != nil && (!needsCamera || (cameraReady && abs(t - times.face) < 2))
                         && (!wantsMic || (micReady && abs(t - times.mic) < 2
                             && (muted || audioWarning == nil || t - waitStart > 1.5))) { break }
                     try await Task.sleep(nanoseconds:50_000_000)
@@ -460,6 +556,7 @@ final class Studio: ObservableObject {
                         self.failure(reason)
                     }
                 }
+                bubble.prepareForCapture()
                 syncPlacement()
                 let start = try movie.start(muted:muted)
                 recorder = movie
@@ -470,6 +567,7 @@ final class Studio: ObservableObject {
                 bubble.avoidsPointer = avoidPointer
                 activity = ProcessInfo.processInfo.beginActivity(options:[.userInitiated,.idleDisplaySleepDisabled],reason:L("Recording presentation", "正在录制演示"))
                 dismiss?()
+                prompt.setTiming(elapsed:0,target:target)
                 prompt.didStart()
                 bookmarks.note(prompt.currentIndex,at:0)
                 refreshHUD()
@@ -506,7 +604,7 @@ final class Studio: ObservableObject {
     }
     private func requireStreams() throws {
         let now = hostSeconds(), times = frames.timestamps
-        if let problem = check.problem(cameraMissing:wantsCamera && (!cameraReady || abs(now - times.face) >= 2),
+        if let problem = check.problem(cameraMissing:needsCamera && (!cameraReady || abs(now - times.face) >= 2),
                                        microphoneMissing:wantsMic && (!micReady || abs(now - times.mic) >= 2),
                                        displayReady:frames.latest.0 != nil) {
             throw RecorderError(problem)
@@ -527,11 +625,12 @@ final class Studio: ObservableObject {
         let t = hostSeconds()
         let times = frames.timestamps
         if wantsMic && t - times.mic > 5 { failure(L("Microphone input stopped. Check the device before continuing.", "麦克风输入已中断。请检查设备后再继续。")); return }
-        if wantsCamera && t - times.face > 5 { failure(L("Camera input stopped. Reconnect the device before continuing.", "摄像头输入已中断。请重新连接设备后再继续。")); return }
+        if needsCamera && t - times.face > 5 { failure(L("Camera input stopped. Reconnect the device before continuing.", "摄像头输入已中断。请重新连接设备后再继续。")); return }
         let sourceTime = clock.time(at:t)
         if phase == .recording { bookmarks.note(prompt.currentIndex,at:sourceTime) }
         let seconds = timeline.frames(at:sourceTime) / 30
         if seconds != elapsed { elapsed = seconds }
+        prompt.setTiming(elapsed:elapsed,target:target)
         let remain = target - elapsed
         if target > 0, let threshold = [10,30].first(where: { lastRemaining > $0 && remain <= $0 }) {
             reminderSeconds = threshold
@@ -571,8 +670,10 @@ final class Studio: ObservableObject {
     }
 
     private func updateCut(at raw: Double) {
+        if prompt.visible { matchCamera() }
         edited = !timeline.cuts.isEmpty
         elapsed = timeline.frames(at:raw) / 30
+        prompt.setTiming(elapsed:elapsed,target:target)
         lastRemaining = target - elapsed
         reminderSeconds = nil
         if canUndoRetake { hud?(screen) } else { refreshHUD() }
@@ -580,6 +681,10 @@ final class Studio: ObservableObject {
 
     func pause() {
         guard recording else { return }
+        if phase == .paused {
+            bubble.prepareForCapture()
+            syncPlacement()
+        }
         let t = hostSeconds()
         clock?.toggle(at:t)
         recorder?.togglePause(at:t)

@@ -47,6 +47,23 @@ private struct PromptEditor: View {
     @State private var reading = false
     @State private var reset = false
     @State private var count = 0
+    @State private var pages: [ScriptPage] = []
+    @State private var startPage: Int?
+    @State private var showPages = false
+    @State private var linked: Bool
+    private static let outline = """
+    [Slide 1 – Introduction]
+    Good morning everyone. Today I will present our project.
+
+    [Slide 2 – Methodology]
+    Our approach consists of three stages.
+
+    [Demo]
+    Now let me demonstrate how it works.
+
+    [Slide 3 – Results]
+    As you can see from the results, the new method improves accuracy.
+    """
     @State private var authorizing = false
 
     private enum Issue {
@@ -78,6 +95,7 @@ private struct PromptEditor: View {
         _library = StateObject(wrappedValue: ScriptLibrary(
             directory: temporary ? nil : ScriptLibrary.defaultDirectory,
             initialText: prompt.script.text))
+        _linked = State(initialValue:studio.followSlides)
         _voiceMode = State(initialValue:prompt.voiceMode)
         _wpm = State(initialValue:prompt.wpm)
         _fontSize = State(initialValue:prompt.fontSize)
@@ -116,6 +134,19 @@ private struct PromptEditor: View {
                     Text(words + "  ·  " + durationText(Int(ceil(Double(count)*60/wpm.rounded()))))
                         .monospacedDigit()
                     Spacer()
+                    Button {
+                        showPages.toggle()
+                    } label: {
+                        Label(pages.isEmpty ? L("Slide template","分页模板") : L("\(pages.count) pages","\(pages.count) 页"),
+                              systemImage:"rectangle.on.rectangle")
+                    }.buttonStyle(.plain).foregroundStyle(Color.accentColor)
+                    .popover(isPresented:$showPages) {
+                        SlideOptions(pages:pages,target:studio.target,linked:$linked,initial:$startPage) {
+                            library.newScript(title:L("Presentation","演讲稿"),text:Self.outline)
+                            startPage = nil
+                            showPages = false
+                        }
+                    }
                     if library.saveError != nil {
                         Label(L("Not saved", "未保存"), systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                     } else if library.temporary {
@@ -128,9 +159,28 @@ private struct PromptEditor: View {
                 }.foregroundStyle(.secondary).font(.caption).padding(.horizontal,13).padding(.bottom,9)
             }.frame(height:175).background(.background,in:RoundedRectangle(cornerRadius:10))
                 .overlay(RoundedRectangle(cornerRadius:10).stroke(.primary.opacity(0.10)))
-                .onChange(of:library.text,initial:true) { _,value in
-                    count = value.split(whereSeparator: { $0.isWhitespace }).count
+                .task(id:library.text) {
+                    let raw = library.text
+                    try? await Task.sleep(nanoseconds:120_000_000)
+                    guard !Task.isCancelled else { return }
+                    let parsed = await Task.detached(priority:.userInitiated) { ScriptText(raw) }.value
+                    guard !Task.isCancelled else { return }
+                    pages = parsed.pages
+                    count = parsed.words.count
+                    if let startPage, !pages.indices.contains(startPage) { self.startPage = nil }
                 }
+                .onChange(of:library.current.id) { _,_ in startPage = nil }
+            if !pages.isEmpty {
+                HStack {
+                    Toggle(L("Follow PowerPoint & browser","跟随 PowerPoint 和浏览器"),isOn:$linked)
+                        .toggleStyle(.switch).controlSize(.small)
+                    Spacer()
+                    if let startPage, pages.indices.contains(startPage) {
+                        Text(pages[startPage].title).lineLimit(1).foregroundStyle(.secondary)
+                    }
+                    Button(L("Pages…","分页设置…")) { showPages = true }.controlSize(.small)
+                }
+            }
             HStack {
                 Text(L("Reading mode", "提词模式")).fontWeight(.medium)
                 Spacer()
@@ -290,6 +340,7 @@ private struct PromptEditor: View {
         case .hide: prompt.hide()
         case .close: break
         case .show:
+            studio.followSlides = linked
             prompt.load(library.text)
             guard prompt.loaded else { error = .empty; return }
             prompt.voiceMode = voiceMode
@@ -300,6 +351,7 @@ private struct PromptEditor: View {
         }
         prompt.editing = false
         if action == .show {
+            if let startPage { prompt.goToPage(startPage) }
             if !prompt.visible { prompt.show() }
             if reset { prompt.panel.resetPosition() }
         }
@@ -345,6 +397,9 @@ private struct PromptEditor: View {
             guard SFSpeechRecognizer(locale:Locale(identifier:"en-US"))?.supportsOnDeviceRecognition == true else {
                 error = .unavailable; return
             }
+        }
+        if linked, !studio.uiCheck, !ScriptText(library.text).pages.isEmpty {
+            await studio.follow.prepare()
         }
         close(.show)
     }

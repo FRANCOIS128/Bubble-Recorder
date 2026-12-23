@@ -15,6 +15,21 @@ enum PromptCheck {
     The final chart shows how our method performs.
     Thank you for listening to our presentation.
     """
+    static let pages = """
+    [Slide 1 – Introduction]
+    Good morning everyone. Today we will compare two models.
+    First we collect the data. Then we test the result.
+
+    [Slide 2 – Methodology]
+    Our approach consists of three stages. Let us begin with a short demonstration.
+
+    [Demo]
+    Now let me demonstrate how it works. Notice how the model learns from new examples.
+
+    [Slide 3 – Results]
+    The final chart shows how our method performs. Thank you for listening to our presentation.
+    """
+
     static func run(studio:Studio, window:NSWindow) async {
         let args = CommandLine.arguments
         do {
@@ -22,8 +37,29 @@ enum PromptCheck {
                 try await voice(URL(fileURLWithPath:args[i+1]))
             } else if let i = args.firstIndex(of:"--verify-prompt"), args.indices.contains(i+1) {
                 switch args[i+1] {
+                case "ppt-access":
+                    await studio.follow.prepare()
+                    print("PowerPoint access",studio.follow.status)
+                case "ppt-follow":
+                    window.orderOut(nil)
+                    let prompt = studio.prompt
+                    prompt.load(pages)
+                    prompt.show()
+                    prompt.setTiming(elapsed:0,target:300)
+                    studio.follow.setActive(true)
+                    var last = -1
+                    for step in 0..<200 {
+                        if prompt.currentPageIndex != last {
+                            last = prompt.currentPageIndex
+                            print("Script page",last,"at",step,"status",studio.follow.status)
+                            fflush(stdout)
+                        }
+                        prompt.setTiming(elapsed:step/10,target:300)
+                        try await Task.sleep(nanoseconds:100_000_000)
+                    }
+                    studio.follow.setActive(false)
                 case "editor":
-                    studio.prompt.load(testText)
+                    studio.prompt.load(pages)
                     studio.prompt.editing = true
                     try await Task.sleep(nanoseconds:850_000_000)
                     if let view = window.attachedSheet?.contentView,
@@ -78,7 +114,8 @@ enum PromptCheck {
               let display = NSScreen.screens.first else { throw RecorderError("Test stage missing.") }
         let prompt = studio.prompt
         prompt.screen = { display }
-        prompt.load(testText)
+        prompt.load(pages)
+        prompt.setTiming(elapsed:0,target:30)
         prompt.wpm = 180
         prompt.show()
         guard let number = prompt.protectedID, let panel = NSApp.windows.first(where: { $0.windowNumber == Int(number) }) else {
@@ -112,14 +149,16 @@ enum PromptCheck {
             print("Recording live display",display.displayID,"panel",panel.frame,"screen",bounds)
             for step in 0..<80 {
                 if stage.isTerminated || failure != nil { break }
+                prompt.setTiming(elapsed:step/10,target:30)
+                if step == 15 { prompt.syncSlide(2) }
                 if step == 20 { prompt.pause() }
                 if step == 27 { prompt.play() }
-                if step == 35 { position(0.20); prompt.action(6) }
+                if step == 35 { prompt.syncDemo(); position(0.20); prompt.action(6) }
                 if step == 55 { prompt.hide() }
-                if step == 62 { prompt.show(); position(0.10); prompt.play() }
+                if step == 62 { prompt.syncSlide(3); prompt.show(); position(0.10); prompt.play() }
                 if panel.isVisible && panel.isOnActiveSpace { seen += 1 }
                 if [10,24,46,58,70].contains(step) {
-                    print("At",step,"visible",panel.isVisible,"word",prompt.currentIndex,"playing",prompt.playing,"panel",panel.frame)
+                    print("At",step,"page",prompt.currentPageIndex,"visible",panel.isVisible,"word",prompt.currentIndex,"playing",prompt.playing,"panel",panel.frame)
                     if panel.isVisible, let png = prompt.snapshot {
                         try png.write(to:directory.appendingPathComponent("Prompt-\(step).png"),options:.withoutOverwriting)
                     }

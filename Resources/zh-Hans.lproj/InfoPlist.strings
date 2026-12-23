@@ -3,3 +3,4 @@
 "NSMicrophoneUsageDescription" = "显示麦克风音量并在本机录制你的演讲声音。";
 "NSScreenCaptureUsageDescription" = "录制你选择的显示器，用于导出本地演示视频。";
 "NSDesktopFolderUsageDescription" = "将录制的 MP4 存入桌面的 Bubble Recordings 文件夹。";
+"NSAppleEventsUsageDescription" = "读取 PowerPoint 当前放映页码以同步提词器，不会更改你的幻灯片。";

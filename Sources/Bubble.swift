@@ -270,7 +270,14 @@ final class BubbleController {
     var onResize: ((CGFloat) -> Void)?
     var onMove: ((CGRect) -> Void)?
     var onHide: (() -> Void)?
-    private(set) var rect = CGRect.zero
+    private(set) var placement = Placement()
+    var rect: CGRect { placement.rect }
+    private(set) var scene: CameraScene?
+    private let defaults: UserDefaults
+    private var ordinary: (diameter: CGFloat, visible: Bool)?
+    private var transition: SceneTransition?
+    private var transitionTimer: Timer?
+    private var scenePending = false
     var avoidsPointer = false {
         didSet {
             guard oldValue != avoidsPointer else { return }
@@ -297,10 +304,12 @@ final class BubbleController {
         BubbleGeometry(screen: screenFrame.size, diameter: style.diameter)
     }
 
-    init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         panel = CameraPanel(contentRect: NSRect(x: 0, y: 0, width: 176, height: 176),
                             styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
+        placement.style.visible = false
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -320,7 +329,7 @@ final class BubbleController {
             forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.shouldShow else { return }
+                guard let self, self.placement.style.visible else { return }
                 self.arrange()
                 self.panel.orderFrontRegardless()
             }
@@ -329,15 +338,16 @@ final class BubbleController {
 
     deinit {
         pointerTimer?.invalidate()
+        transitionTimer?.invalidate()
         if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
     }
 
     private func refreshTracking() {
-        guard avoidsPointer && shouldShow else {
+        guard avoidsPointer && shouldShow && transition == nil else {
             pointerTimer?.invalidate()
             pointerTimer = nil
             avoidance = BubbleAvoidance()
-            panel.ignoresMouseEvents = false
+            panel.ignoresMouseEvents = transition != nil
             return
         }
         guard pointerTimer == nil else { return }
@@ -356,7 +366,7 @@ final class BubbleController {
     }
 
     func trackPointer(at mouse: CGPoint, time: Double, manual: Bool, reduceMotion: Bool) {
-        guard avoidsPointer, shouldShow, !rect.isEmpty else { return }
+        guard avoidsPointer, shouldShow, transition == nil, !rect.isEmpty else { return }
         let local = CGPoint(x: mouse.x - screenFrame.minX, y: mouse.y - screenFrame.minY)
         let previous = avoidance.temporary
         avoidance.sample(pointer: local, time: time, rect: rect, geometry: geometry,
@@ -365,40 +375,130 @@ final class BubbleController {
         if panel.ignoresMouseEvents != avoidance.moving { panel.ignoresMouseEvents = avoidance.moving }
     }
 
+    // Scene changes feed the ordinary style binding once. Animation steps publish
+    // placement directly, so a transient diameter never gets saved to preferences.
+    func applyScene(_ selected: CameraScene, current: BubbleStyle) -> BubbleStyle {
+        if scene == nil { ordinary = (current.diameter, current.visible) }
+        scene = selected
+        let layout = selected.layout(in: defaults)
+        pinned = layout.corner
+        position = layout.position
+        return changeScene(current, diameter: layout.diameter, visible: layout.visible)
+    }
+
+    func leaveScene(current: BubbleStyle) -> BubbleStyle {
+        guard let ordinary else { return current }
+        scene = nil
+        self.ordinary = nil
+        loadPosition()
+        return changeScene(current, diameter: ordinary.diameter, visible: ordinary.visible)
+    }
+
+    private func changeScene(_ current: BubbleStyle, diameter: CGFloat, visible: Bool) -> BubbleStyle {
+        avoidance = BubbleAvoidance()
+        scenePending = true
+        var result = current
+        result.diameter = diameter
+        result.visible = visible
+        return result
+    }
+
+    func saveScene(_ selected: CameraScene, current: BubbleStyle) {
+        // Never use the actual panel frame here: it may be mid-flight or parked
+        // temporarily while avoiding the cursor.
+        selected.save(SceneLayout(diameter: current.diameter, corner: pinned, visible: current.visible,
+                                  position: position), in: defaults)
+    }
+
+    func resetScene(_ selected: CameraScene) {
+        selected.save(selected.standard, in: defaults)
+    }
+
+    private func loadPosition() {
+        pinned = 1
+        position = CGPoint(x: 1, y: 1)
+        if !positionKey.isEmpty, let saved = defaults.array(forKey: positionKey) as? [Double],
+           saved.count == 3, (0...1).contains(saved[0]), (0...1).contains(saved[1]) {
+            position = CGPoint(x: saved[0], y: saved[1])
+            pinned = (0...3).first { Double($0) == saved[2] }
+        }
+    }
+
+    private var destination: CGRect {
+        avoidance.temporary ?? pinned.map { geometry.corner($0) } ?? geometry.restored(position)
+    }
+
     func update(screen: NSScreen, style: BubbleStyle) {
         let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
         let uuid = id.flatMap { CGDisplayCreateUUIDFromDisplayID($0)?.takeRetainedValue() }
         let name = uuid.map { CFUUIDCreateString(nil, $0) as String } ?? screen.localizedName
         let key = "Bubble.position." + name
-        if key != positionKey || screenFrame != screen.frame { avoidance = BubbleAvoidance() }
+        let changedDisplay = key != positionKey || screenFrame != screen.frame
+        if changedDisplay { avoidance = BubbleAvoidance() }
         if key != positionKey {
             positionKey = key
-            pinned = 1
-            position = CGPoint(x: 1, y: 1)
-            if let saved = UserDefaults.standard.array(forKey: key) as? [Double], saved.count == 3 {
-                position = CGPoint(x: saved[0], y: saved[1])
-                pinned = (0...3).first { Double($0) == saved[2] }
-            }
+            if scene == nil { loadPosition() }
         }
         screenFrame = screen.frame
         let resized = self.style.diameter != style.diameter
+        let visibilityChanged = shouldShow != style.visible
+        if scenePending || changedDisplay || resized || visibilityChanged { cancelTransition() }
         self.style = style
         if resized { avoidance.resize(in: geometry) }
-        surface.apply(style)
         panel.hasShadow = style.shadow
         shouldShow = style.visible
+        if scenePending {
+            scenePending = false
+            if !changedDisplay && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                transition = SceneTransition(from: rect, visible: placement.style.visible,
+                                             to: destination, show: shouldShow, start: hostSeconds())
+            }
+        }
         refreshTracking()
-        arrange()
-        if style.visible {
-            if !panel.isVisible { panel.orderFrontRegardless() }
+        if let transition, transitionTimer == nil {
+            let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
+                MainActor.assumeIsolated {
+                    guard let self else { timer.invalidate(); return }
+                    self.stepScene(at: hostSeconds(),
+                                   reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+                }
+            }
+            transitionTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+            stepScene(at: transition.start, reduceMotion: false)
         } else {
-            panel.orderOut(nil)
-            surface.clear()
+            arrange()
+        }
+    }
+
+    private func cancelTransition() {
+        guard transition != nil else { return }
+        transitionTimer?.invalidate()
+        transitionTimer = nil
+        transition = nil
+        panel.ignoresMouseEvents = false
+    }
+
+    // Do not carry a half-hidden camera across a start or resume boundary.
+    func prepareForCapture() {
+        if !shouldShow { stepScene(at: hostSeconds(), reduceMotion: true) }
+    }
+
+    fileprivate func stepScene(at time: Double, reduceMotion: Bool) {
+        guard let transition else { return }
+        if let frame = transition.frame(at: time, reduceMotion: reduceMotion) {
+            display(frame, visible: true)
+        } else {
+            cancelTransition()
+            refreshTracking()
+            arrange()
         }
     }
 
     func place(_ corner: Int) {
         guard (0...3).contains(corner) else { return }
+        cancelTransition()
+        refreshTracking()
         avoidance.manualChange()
         pinned = corner
         arrange()
@@ -406,14 +506,25 @@ final class BubbleController {
     }
 
     private func persist() {
-        guard !positionKey.isEmpty else { return }
-        UserDefaults.standard.set([Double(position.x), Double(position.y), Double(pinned ?? -1)],
-                                  forKey: positionKey)
+        guard scene == nil, !positionKey.isEmpty else { return }
+        defaults.set([Double(position.x), Double(position.y), Double(pinned ?? -1)],
+                     forKey: positionKey)
     }
 
     private func arrange() {
         guard !screenFrame.isEmpty else { return }
-        let frame = avoidance.temporary ?? pinned.map { geometry.corner($0) } ?? geometry.restored(position)
+        if transition != nil {
+            display(rect, visible: true)
+        } else {
+            display(destination, visible: shouldShow)
+        }
+    }
+
+    private func display(_ frame: CGRect, visible: Bool) {
+        if !visible && panel.isVisible {
+            panel.orderOut(nil)
+            surface.clear()
+        }
         let target = frame.offsetBy(dx: screenFrame.minX, dy: screenFrame.minY)
         if panel.frame != target {
             let resized = panel.frame.size != target.size
@@ -421,13 +532,24 @@ final class BubbleController {
             if resized { panel.invalidateShadow() }
         }
         let actual = panel.frame.offsetBy(dx: -screenFrame.minX, dy: -screenFrame.minY)
-        if actual != rect {
-            rect = actual
+        var presented = style
+        presented.diameter = actual.width
+        presented.visible = visible
+        presented.border = min(style.border, max(0, actual.width / 2 - 1))
+        if presented != placement.style {
+            surface.apply(presented)
+            surface.layoutSubtreeIfNeeded()
+        }
+        if visible && !panel.isVisible { panel.orderFrontRegardless() }
+        if actual != rect || presented != placement.style {
+            placement = Placement(rect: actual, style: presented)
             onMove?(actual)
         }
     }
 
     fileprivate func drag(to origin: CGPoint) {
+        cancelTransition()
+        refreshTracking()
         avoidance.manualChange()
         pinned = nil
         let local = CGPoint(x: origin.x - screenFrame.minX, y: origin.y - screenFrame.minY)
@@ -446,10 +568,11 @@ final class BubbleController {
     fileprivate func resize(to diameter: CGFloat) {
         let updated = min(400, max(80, diameter.rounded()))
         guard updated != style.diameter else { return }
+        cancelTransition()
+        refreshTracking()
         style.diameter = updated
         avoidance.manualChange(keepCorner: true)
         avoidance.resize(in: geometry)
-        surface.apply(style)
         arrange()
         onResize?(updated)
     }
@@ -477,6 +600,9 @@ final class BubbleController {
     }
 
     func close() {
+        cancelTransition()
+        scenePending = false
+        placement.style.visible = false
         shouldShow = false
         avoidsPointer = false
         panel.orderOut(nil)

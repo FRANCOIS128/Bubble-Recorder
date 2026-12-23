@@ -12,6 +12,16 @@ private final class ReadingButton: NSButton {
     override var needsPanelToBecomeKey: Bool { false }
 }
 
+private struct ReadingGuide: Equatable {
+    var title = ""
+    var index = 0
+    var count = 0
+    var time = ""
+    var compact = ""
+    var warning = false
+    var isVisible: Bool { count > 0 || !time.isEmpty }
+}
+
 /// TextKit drawing rather than NSTextView/NSScrollView: no insertion point, selection,
 /// find panel, context menu or other windows, even when the presenter clicks the text.
 private final class ScriptSurface: NSView {
@@ -25,6 +35,7 @@ private final class ScriptSurface: NSView {
     private var sentence = NSRange()
     private var word = NSRange()
     private var status = ""
+    private var guide = ReadingGuide()
     private var playing = false
     private var offset: CGFloat = 0
     private var animation: Timer?
@@ -32,7 +43,8 @@ private final class ScriptSurface: NSView {
     private var buttons = [Int: ReadingButton]()
     private var gesture: (point: CGPoint, frame: CGRect, edges: Set<NSRectEdge>)?
     private var page: CGRect {
-        CGRect(x: 22, y: 14, width: max(1, bounds.width-44), height: max(1, bounds.height-64))
+        let top: CGFloat = guide.isVisible ? 36 : 14
+        return CGRect(x:22,y:top,width:max(1,bounds.width-44),height:max(1,bounds.height-top-50))
     }
     private let accent = NSColor(srgbRed: 1, green: 0.87, blue: 0.53, alpha: 1)
 
@@ -42,7 +54,12 @@ private final class ScriptSurface: NSView {
         layoutManager.addTextContainer(container)
         storage.addLayoutManager(layoutManager)
         setAccessibilityRole(.group)
-        for index in controls.indices {
+        addButtons(0...6)
+        refreshLanguage()
+    }
+
+    private func addButtons(_ indices: ClosedRange<Int>) {
+        for index in indices {
             let button = ReadingButton(frame: .zero)
             button.title = ""
             button.isBordered = false
@@ -56,7 +73,6 @@ private final class ScriptSurface: NSView {
             addSubview(button)
             buttons[index] = button
         }
-        refreshLanguage()
     }
 
     required init?(coder: NSCoder) { nil }
@@ -70,8 +86,26 @@ private final class ScriptSurface: NSView {
             ("backward.end.fill", L("Rewind", "回到开头")),
             ("xmark", L("Hide teleprompter", "隐藏提词器")),
             ("minus", L("Decrease font size", "减小字号")),
-            ("plus", L("Increase font size", "增大字号"))
+            ("plus", L("Increase font size", "增大字号")),
+            ("chevron.left", L("Previous page", "上一页")),
+            ("chevron.right", L("Next page", "下一页"))
         ]
+    }
+
+    func setGuide(_ next:ReadingGuide) {
+        guard guide != next else { return }
+        let relayout = guide.isVisible != next.isVisible || (guide.count > 0) != (next.count > 0)
+        guide = next
+        if guide.count > 0 && buttons[7] == nil {
+            addButtons(7...8)
+            refreshLanguage()
+        } else if guide.count == 0 {
+            for index in 7...8 { buttons.removeValue(forKey:index)?.removeFromSuperview() }
+        }
+        buttons[7]?.isEnabled = guide.index > 0
+        buttons[8]?.isEnabled = guide.index + 1 < guide.count
+        if relayout { needsLayout = true }
+        needsDisplay = true
     }
 
     func refreshLanguage() {
@@ -147,12 +181,39 @@ private final class ScriptSurface: NSView {
 
     override func layout() {
         super.layout()
+        buttons[7]?.frame = CGRect(x:12,y:7,width:26,height:26)
+        buttons[8]?.frame = CGRect(x:39,y:7,width:26,height:26)
         for (index, x) in [(3, CGFloat(10)), (1, 42), (0, 76), (2, 111),
                            (5, bounds.width-135), (6, bounds.width-79), (4, bounds.width-44)] {
             buttons[index]?.frame = CGRect(x: x, y: bounds.height-38, width: 32, height: 32)
         }
         container.containerSize = CGSize(width: page.width, height: CGFloat.greatestFiniteMagnitude)
         align(animated: false)
+    }
+
+    // Draw in the already-excluded panel. Reserve time and advice first so a
+    // long slide title can never displace the pace cue on a narrow display.
+    private func drawGuide() {
+        guard guide.isVisible else { return }
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        let font = NSFont.monospacedDigitSystemFont(ofSize:12,weight:.semibold)
+        var attrs: [NSAttributedString.Key:Any] = [
+            .font:font, .foregroundColor:guide.warning ? accent : NSColor.white,
+            .paragraphStyle:style
+        ]
+        let margin: CGFloat = 20
+        let left: CGFloat = guide.count > 0 ? 72 : margin
+        let available = bounds.width-left-margin
+        let fullWidth = ceil((guide.time as NSString).size(withAttributes:attrs).width)
+        let fullFits = fullWidth < available - (guide.count > 0 ? 160 : 100)
+        let time = (fullFits ? guide.time : guide.compact) as NSString
+        let width = min(available,ceil(time.size(withAttributes:attrs).width)+2)
+        let x = bounds.width-margin-width
+        time.draw(in:CGRect(x:x,y:12,width:width,height:18),withAttributes:attrs)
+        let title = guide.count > 0 ? "\(guide.index+1)/\(guide.count)   \(guide.title)" : guide.title
+        attrs[.foregroundColor] = NSColor.white.withAlphaComponent(0.87)
+        (title as NSString).draw(in:CGRect(x:left,y:12,width:max(0,x-left-10),height:18),withAttributes:attrs)
     }
 
     func settle() {
@@ -203,6 +264,7 @@ private final class ScriptSurface: NSView {
         shape.fill()
         NSColor.white.withAlphaComponent(0.17).setStroke()
         shape.stroke()
+        drawGuide()
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(rect: page).addClip()
         let context = NSGraphicsContext.current?.cgContext
@@ -455,5 +517,8 @@ final class PromptPanel {
     }
     func display(sentence: NSRange, word: NSRange, playing: Bool, status: String) {
         surface.update(sentence: sentence, word: word, playing: playing, status: status)
+    }
+    func guide(title:String,index:Int,count:Int,time:String,compact:String,warning:Bool) {
+        surface.setGuide(ReadingGuide(title:title,index:index,count:count,time:time,compact:compact,warning:warning))
     }
 }

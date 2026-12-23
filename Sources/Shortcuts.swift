@@ -45,12 +45,22 @@ final class Shortcuts: ObservableObject {
     fileprivate static var titles: [String] {
         [L("Start / Stop", "开始 / 停止录制"), L("Pause / Resume", "暂停 / 继续录制"),
          L("Show / Hide Camera", "显示 / 隐藏摄像头"), L("Mute / Unmute Mic", "麦克风静音 / 取消静音"),
-         L("Show / Hide Script", "显示 / 隐藏提词器"), L("Play / Pause Script", "播放 / 暂停提词"), L("Retake", "重录")]
+         L("Show / Hide Script", "显示 / 隐藏提词器"), L("Play / Pause Script", "播放 / 暂停提词"), L("Retake", "重录"),
+         L("PPT scene","PPT 场景"), L("Demo scene","演示场景"), L("Introduction","开场介绍"),
+         L("Screen only","仅屏幕"), L("Previous script page","上一页提词"),
+         L("Next script page","下一页提词"), L("Jump to Demo","跳至 Demo 台词")]
     }
     private static let defaults = [KeyCombo(kVK_ANSI_R, "R"), KeyCombo(kVK_ANSI_P, "P"),
                                    KeyCombo(kVK_ANSI_B, "B"), KeyCombo(kVK_ANSI_M, "M"),
                                    KeyCombo(kVK_ANSI_T, "T"), KeyCombo(kVK_ANSI_L, "L"),
-                                   KeyCombo(kVK_ANSI_R, "R", modifiers: controlKey | optionKey)]
+                                   KeyCombo(kVK_ANSI_R, "R", modifiers: controlKey | optionKey),
+                                   KeyCombo(kVK_ANSI_1, "1", modifiers: controlKey | optionKey),
+                                   KeyCombo(kVK_ANSI_2, "2", modifiers: controlKey | optionKey),
+                                   KeyCombo(kVK_ANSI_3, "3", modifiers: controlKey | optionKey),
+                                   KeyCombo(kVK_ANSI_4, "4", modifiers: controlKey | optionKey),
+                                   KeyCombo(kVK_ANSI_J, "J", modifiers: controlKey | optionKey),
+                                   KeyCombo(kVK_ANSI_K, "K", modifiers: controlKey | optionKey),
+                                   KeyCombo(kVK_ANSI_D, "D", modifiers: controlKey | optionKey)]
     private static let storage = "recording.shortcuts.v1"
     // Keep the reason so an existing warning switches language without
     // unregistering hotkeys or interrupting a shortcut edit.
@@ -85,7 +95,7 @@ final class Shortcuts: ObservableObject {
     init() {
         if let data = UserDefaults.standard.data(forKey: Self.storage),
            let saved = try? JSONDecoder().decode([KeyCombo].self, from: data),
-           (saved.count == 4 || saved.count == 6 || saved.count == Self.defaults.count), saved.allSatisfy({ $0.modifiers.nonzeroBitCount >= 2 }) {
+           (saved.count == 4 || saved.count == 6 || saved.count == 7 || saved.count == Self.defaults.count), saved.allSatisfy({ $0.modifiers.nonzeroBitCount >= 2 }) {
             bindings = saved + Self.defaults.dropFirst(saved.count)
         } else {
             bindings = Self.defaults
@@ -227,12 +237,13 @@ struct ShortcutSettings: View {
 
     var body: some View {
         let titles = Shortcuts.titles
-        VStack(alignment: .leading, spacing: 11) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text(L("Global Shortcuts", "全局快捷键")).font(.headline)
                 Spacer()
                 Button(L("Reset", "恢复默认")) { keys.reset() }.controlSize(.small)
             }
+            Group {
             ForEach(titles.indices, id: \.self) { index in
                 HStack {
                     Text(titles[index])
@@ -250,6 +261,7 @@ struct ShortcutSettings: View {
                     .accessibilityLabel(titles[index] + L(", ", "，") + keys.label(index))
                 }
             }
+            }.controlSize(.small)
             if let problem = keys.problem {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange).font(.caption)

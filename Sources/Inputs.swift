@@ -34,6 +34,7 @@ final class Inputs: NSObject, SCStreamOutput, SCStreamDelegate {
     var onScreen: ((CVPixelBuffer, Double) -> Void)?
     var onSystem: ((CMSampleBuffer, Double) -> Void)?
     var onError: ((String) -> Void)?
+    var onCameraError: ((String) -> Void)?
 
     private let devices = DispatchQueue(label: "bubble.devices", qos: .userInitiated)
     private var cameraSource: DeviceSource?
@@ -77,7 +78,7 @@ final class Inputs: NSObject, SCStreamOutput, SCStreamDelegate {
                     else if self.micSource === source { self.micSource = nil }
                     else { return }
                     source.stop()
-                    self.report(message)
+                    self.report(message,camera:media == .video)
                 }
             }
             source.session.startRunning()
@@ -88,13 +89,16 @@ final class Inputs: NSObject, SCStreamOutput, SCStreamDelegate {
             }
             return source
         } catch {
-            report(error.localizedDescription)
+            report(error.localizedDescription,camera:media == .video)
             return nil
         }
     }
 
-    private func report(_ message: String) {
-        DispatchQueue.main.async { [weak self] in self?.onError?(message) }
+    private func report(_ message: String, camera: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            if camera, let handle = self?.onCameraError { handle(message) }
+            else { self?.onError?(message) }
+        }
     }
 
     func startScreen(display: CGDirectDisplayID, width: Int, height: Int,

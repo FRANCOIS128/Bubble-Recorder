@@ -4,6 +4,33 @@ A native macOS recorder for presentations and live demos. Capture one display wh
 
 **Apple silicon · macOS 14+ · Swift · SwiftUI · AppKit**
 
+## Presentation mode · 演示模式（2.0.0）
+
+**Teleprompter → Slide template → New from template** creates a separate draft. Give each heading its own line. Leave out headings for continuous scrolling.
+
+```text
+[Slide 1 – Introduction]
+Good morning everyone. Today I'll present our project.
+
+[Slide 2 – Methodology]
+Our approach consists of three stages.
+
+[Demo]
+Let me show you how it works.
+
+[Slide 3 – Results]
+The chart shows how much faster the new method is.
+```
+
+- **Follow PowerPoint & browser** reads the slide number during a Microsoft PowerPoint slide show. Open PowerPoint before showing the script and allow macOS Automation when prompted. Entering a supported browser such as Safari, Chrome, Edge or Firefox selects a Demo section based on the foreground app alone. Returning to the same slide restores your reading position. Each section stops at its end. Use manual navigation for other presentation apps or when Automation is unavailable.
+- **Target Duration** enables a private countdown, pace hint and suggested words per minute. Estimates use your current position in the script and the recording clock, including retakes. A manual jump changes the estimate. Going over time never stops the recording.
+- **Scenes** on the preview switches layouts. Drag or resize the camera and use the ellipsis to save a layout. Enable **Match PPT and Demo script pages** to change layouts with the script. A manually hidden camera stays hidden when pages change.
+- **Effects → Eye contact** applies a small, adjustable local correction to the eye regions in the preview and movie. It starts off. Use a front-facing camera in good light. Closed eyes, steep angles or unreliable landmarks can cause correction to be skipped. Check the result before a full take.
+
+在 **提词器 → 分页模板 → 用模板新建** 中创建独立讲稿。每个标题单独一行，正文放在下面。打开 PowerPoint 后点击 **显示提词器**，按 macOS 提示允许自动化。放映时按页码切换讲稿，切到常用浏览器时进入 Demo，返回原页可接着读。分段读完会停在本页，普通讲稿仍可连续滚动。未授权或使用其他演示软件时，可用下方快捷键手动切页。
+
+设置 **目标时长** 后，提词器会根据进度和剩余时间给出语速建议，超时会继续录制。在预览的 **场景** 中可保存布局，也可开启 **随 PPT 和 Demo 讲稿切换场景**。手动隐藏摄像头后，自动切页不会重新显示它。**效果 → 眼神矫正** 默认关闭，在本机微调双眼区域。建议先试录，侧脸、闭眼或识别不稳定时可能跳过矫正。
+
 ## Effects, editing and English captions · 1.4.0
 
 Before recording, open **Effects**. All four switches start off. They are saved on this Mac.
@@ -88,6 +115,8 @@ To compare two signed versions separately, run `bash Tools/verify-identity.sh "/
 | ⇧⌘M | Mute or unmute the recorded microphone |
 | ⇧⌘T | Show or hide the script |
 | ⇧⌘L | Play or pause the script |
+| ⌃⌥1 / 2 / 3 / 4 | PPT / Demo / Introduction / Screen only |
+| ⌃⌥J / K / D | Previous script page / Next script page / Demo |
 
 ## Privacy
 
@@ -106,6 +135,10 @@ bash Tools/voice-enhancer-test.sh
 bash Tools/portrait-test.sh
 bash Tools/caption-test.sh
 bash Tools/prompter-test.sh
+bash Tools/slide-test.sh
+bash Tools/presentation-test.sh
+bash Tools/scene-test.sh
+bash Tools/eye-contact-test.sh
 ```
 
-The standard tests use generated inputs. The optional `bash Tools/prompter-test.sh --display` regression samples a dedicated test window through WindowServer. The separate `bash Tools/verify-hidden.sh --record-test-display` test **records the real primary display** for about eight seconds under a test backdrop. Close sensitive content and notifications first. It expects the installed app in `~/Applications`, or an explicit app path as its second argument.
+The standard tests use generated inputs. For an optional Vision check, pass a local frontal portrait to `bash Tools/eye-contact-test.sh` as the first argument. The optional `bash Tools/prompter-test.sh --display` regression samples a dedicated test window through WindowServer. The separate `bash Tools/verify-hidden.sh --record-test-display` test **records the real primary display** for about eight seconds under a test backdrop. Close sensitive content and notifications first. It expects the installed app in `~/Applications`, or an explicit app path as its second argument.

@@ -12,6 +12,8 @@ final class PortraitBlur {
     private struct Frame {
         let buffer: CVPixelBuffer
         let time: Double
+        let blur: Bool
+        let strength: Double
         let session: Session
         let deliver: Delivery
     }
@@ -22,6 +24,7 @@ final class PortraitBlur {
     private final class Session {
         let cameraID: String
         var segment: Segmenter?
+        var eyes: EyeContact?
         var renderer: PortraitRenderer?
 
         init(_ cameraID: String) { self.cameraID = cameraID }
@@ -30,13 +33,25 @@ final class PortraitBlur {
     private let queue = DispatchQueue(label: "studio.bubble.portrait", qos: .userInitiated)
     private let lock = NSRecursiveLock()
     private var enabled = false
+    private var strength = 0.0
     private var session: Session?
     private var pending: Frame?
     private var running = false
     private let makeSegmenter: () -> Segmenter
+    private let makeEyes: () -> EyeContact
 
-    init(makeSegmenter: @escaping () -> Segmenter = PortraitBlur.vision) {
+    init(makeSegmenter: @escaping () -> Segmenter = PortraitBlur.vision,
+         makeEyes: @escaping () -> EyeContact = { EyeContact() }) {
         self.makeSegmenter = makeSegmenter
+        self.makeEyes = makeEyes
+    }
+
+    func setEyeContact(_ value: Double) {
+        lock.withLock {
+            let next = value.isFinite ? min(1,max(0,value)) : 0
+            if (strength > 0) != (next > 0) { reset() }
+            strength = next
+        }
     }
 
     func setEnabled(_ value: Bool) {
@@ -57,11 +72,12 @@ final class PortraitBlur {
     /// Deliveries should only publish the buffer and dispatch any UI work.
     func submit(_ buffer: CVPixelBuffer, time: Double, id: String, completion: @escaping Delivery) {
         lock.withLock {
-            guard enabled else { completion(buffer, time, id); return }
+            guard enabled || strength > 0 else { completion(buffer, time, id); return }
             // A queued callback from the previous input may arrive after reset().
             if session?.cameraID != id { session = Session(id) }
             guard let session else { return }
-            pending = Frame(buffer: buffer, time: time, session: session, deliver: completion)
+            pending = Frame(buffer: buffer, time: time, blur: enabled, strength: strength,
+                            session: session, deliver: completion)
             if !running {
                 running = true
                 queue.async { [weak self] in self?.consume() }
@@ -78,10 +94,19 @@ final class PortraitBlur {
         guard let frame else { return }
         let output = autoreleasepool { () -> CVPixelBuffer in
             let state = frame.session
-            if state.segment == nil { state.segment = makeSegmenter() }
-            guard let mask = state.segment?(frame.buffer), PortraitRenderer.hasPerson(mask) else { return frame.buffer }
+            var mask: CVPixelBuffer?
+            var correction: EyeContact.Correction?
+            if frame.strength > 0 {
+                if state.eyes == nil { state.eyes = makeEyes() }
+                correction = state.eyes?.correction(for:frame.buffer, at:frame.time, strength:frame.strength)
+            }
+            if frame.blur {
+                if state.segment == nil { state.segment = makeSegmenter() }
+                if let matte = state.segment?(frame.buffer), PortraitRenderer.hasPerson(matte) { mask = matte }
+            }
+            guard mask != nil || correction != nil else { return frame.buffer }
             if state.renderer == nil { state.renderer = PortraitRenderer() }
-            return state.renderer?.apply(frame.buffer, matte: mask) ?? frame.buffer
+            return state.renderer?.apply(frame.buffer, matte:mask, correction:correction) ?? frame.buffer
         }
         lock.withLock {
             if frame.session === session { frame.deliver(output, frame.time, frame.session.cameraID) }
@@ -105,19 +130,16 @@ final class PortraitBlur {
 }
 
 private final class PortraitRenderer {
-    private let context: CIContext
+    private lazy var context: CIContext = {
+        let options: [CIContextOption: Any] = [.cacheIntermediates: false, .workingColorSpace: NSNull()]
+        if let gpu = MTLCreateSystemDefaultDevice() {
+            return CIContext(mtlDevice: gpu, options: options)
+        }
+        return CIContext(options: options)
+    }()
     private let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
     private var pool: CVPixelBufferPool?
     private var dimensions = CGSize.zero
-
-    init() {
-        let options: [CIContextOption: Any] = [.cacheIntermediates: false, .workingColorSpace: NSNull()]
-        if let gpu = MTLCreateSystemDefaultDevice() {
-            context = CIContext(mtlDevice: gpu, options: options)
-        } else {
-            context = CIContext(options: options)
-        }
-    }
 
     // An empty mask would blur the entire image, including an undetected face.
     static func hasPerson(_ mask: CVPixelBuffer) -> Bool {
@@ -137,10 +159,20 @@ private final class PortraitRenderer {
         return false
     }
 
-    func apply(_ input: CVPixelBuffer, matte: CVPixelBuffer) -> CVPixelBuffer? {
+    func apply(_ input: CVPixelBuffer, matte: CVPixelBuffer?, correction: EyeContact.Correction?) -> CVPixelBuffer? {
+        let size = CGSize(width:CVPixelBufferGetWidth(input), height:CVPixelBufferGetHeight(input))
+        guard let output = buffer(size:size) else { return nil }
+        if let matte { blur(input, matte:matte, to:output) }
+        if let correction {
+            let rendered = correction.render(from:input,to:output,copyRest:matte == nil)
+            guard rendered || matte != nil else { return nil }
+        }
+        return output
+    }
+
+    private func blur(_ input: CVPixelBuffer, matte: CVPixelBuffer, to output: CVPixelBuffer) {
         let source = CIImage(cvPixelBuffer: input)
         let bounds = source.extent
-        guard let output = buffer(size: bounds.size) else { return nil }
         let mask = CIImage(cvPixelBuffer: matte, options: [.colorSpace: NSNull()])
         let scale = CGAffineTransform(scaleX: bounds.width / mask.extent.width,
                                       y: bounds.height / mask.extent.height)
@@ -152,7 +184,6 @@ private final class PortraitRenderer {
             kCIInputBackgroundImageKey: background, kCIInputMaskImageKey: feathered
         ])
         context.render(result, to: output, bounds: bounds, colorSpace: rgb)
-        return output
     }
 
     private func buffer(size: CGSize) -> CVPixelBuffer? {

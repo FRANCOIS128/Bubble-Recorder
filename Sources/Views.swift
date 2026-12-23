@@ -42,6 +42,7 @@ struct MainView: View {
     static let windowSize = NSSize(width:612,height:428)
     @ObservedObject var keys: Shortcuts
     @State private var editingBubble = false
+    @State private var scenes = false
     @State private var shortcuts = false
     @State private var options = false
     @State private var goal = false
@@ -165,8 +166,14 @@ struct MainView: View {
                     HStack {
                         Circle().fill(s.cameraReady && s.style.visible ? Color.green : .white.opacity(0.4))
                             .frame(width:6,height:6)
-                        Text(L("PREVIEW", "预览")).font(.system(size:10,weight:.semibold)).tracking(1.1)
-                            .foregroundStyle(.white.opacity(0.7))
+                        Button { scenes.toggle() } label: {
+                            HStack(spacing:5) {
+                                Text(s.bubble.scene?.title ?? L("Scenes","场景"))
+                                Image(systemName:"chevron.down").font(.system(size:9,weight:.semibold))
+                            }.font(.system(size:12,weight:.medium)).padding(.horizontal,8).padding(.vertical,4)
+                                .background(.white.opacity(0.12),in:Capsule())
+                        }.disabled(!(s.canChange || s.recording) || !s.wantsCamera)
+                            .popover(isPresented:$scenes) { ScenePicker(studio:s) }
                         Spacer()
                         Button { s.action(2) } label: {
                             Image(systemName:s.style.visible ? "eye" : "eye.slash").frame(width:24,height:18)
@@ -335,7 +342,8 @@ private struct BubbleEditor: View {
                 Text(L("Hold Option as you approach to drag or resize the camera.", "先按住 Option 再移近气泡，即可拖动或缩放。"))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
-            Toggle(L("Show floating camera", "显示摄像头气泡"),isOn:$studio.style.visible)
+            Toggle(L("Show floating camera", "显示摄像头气泡"),
+                   isOn:Binding(get:{ studio.style.visible },set:studio.setCameraVisible))
             Text(L("Drag to move. Scroll to resize. Hold Option when releasing to skip corner snapping.",
                    "拖动气泡可移动，滚动可缩放。松开鼠标时按住 Option 可避免吸附到屏幕四角。"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
@@ -529,6 +537,20 @@ struct EffectsView: View {
             hint(!studio.wantsCamera ? L("Select a camera first.","请先选择摄像头。") :
                 L("If no person is detected, the original background can appear.",
                   "识别不到人物时会显示原背景，请勿用于遮挡敏感信息。"))
+            Divider()
+            Toggle(isOn:$studio.eyeContact) {
+                Label(L("Eye contact","眼神矫正"),systemImage:"eye")
+                    .frame(maxWidth:.infinity,alignment:.leading)
+            }.disabled(!studio.wantsCamera)
+            if studio.eyeContact && studio.wantsCamera {
+                HStack {
+                    Slider(value:$studio.eyeStrength,in:0.1...1,step:0.05)
+                        .accessibilityLabel(L("Correction strength","矫正强度"))
+                    Text("\(Int((studio.eyeStrength*100).rounded()))%").monospacedDigit()
+                }.padding(.leading,24)
+            }
+            hint(L("Gently adjusts a slight downward gaze. Keep the prompter near the camera.",
+                   "轻微调整向下的视线。请将提词器靠近摄像头。"))
         }.toggleStyle(.switch).controlSize(.small).font(.body)
             .padding(18).frame(width:300)
     }

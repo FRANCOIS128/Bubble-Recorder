@@ -32,6 +32,10 @@
 		42D1A08C94004102A3EFBD55 /* PointerEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3F4BB640A1543D0A002DAEA /* PointerEffects.swift */; };
 		30B06AC549BE4822A78C47F5 /* PortraitBlur.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C6E472D09D84421A890756E /* PortraitBlur.swift */; };
 		1717008033684B219745FDB9 /* VoiceEnhancer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 728E1D668F2546DAB53ABB97 /* VoiceEnhancer.swift */; };
+		17ADF4E50A4D44A09409D3A9 /* EyeContact.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36448AFC2CF846EC86C1069D /* EyeContact.swift */; };
+		DD67B3C871624AA1ADA8FC26 /* Scenes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A500C00B14BC41C2B2361A9C /* Scenes.swift */; };
+		CFFE4C9934BA42C0A246C9F0 /* PresentationSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 243CB532FC564DB18EFBD6DB /* PresentationSync.swift */; };
+		3ED5C3295BE54C4EA6BE6AF6 /* PresentationViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8E104E07FBB469BA7227248 /* PresentationViews.swift */; };
 		EB0E53EE3B3C55D79B9DD226 /* Views.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE88A5E6F826551EAEF43760 /* Views.swift */; };
 		8F6690AA4FD35D35853D3A2F /* Main.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA31D718C93E5649A8445F93 /* Main.swift */; };
 		4E1F44E7A7C452C79B45E623 /* Shortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0135B38A82651449F295B3A /* Shortcuts.swift */; };
@@ -66,6 +70,10 @@
 		B3F4BB640A1543D0A002DAEA /* PointerEffects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointerEffects.swift; sourceTree = "<group>"; };
 		1C6E472D09D84421A890756E /* PortraitBlur.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortraitBlur.swift; sourceTree = "<group>"; };
 		728E1D668F2546DAB53ABB97 /* VoiceEnhancer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceEnhancer.swift; sourceTree = "<group>"; };
+		36448AFC2CF846EC86C1069D /* EyeContact.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EyeContact.swift; sourceTree = "<group>"; };
+		A500C00B14BC41C2B2361A9C /* Scenes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Scenes.swift; sourceTree = "<group>"; };
+		243CB532FC564DB18EFBD6DB /* PresentationSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresentationSync.swift; sourceTree = "<group>"; };
+		D8E104E07FBB469BA7227248 /* PresentationViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresentationViews.swift; sourceTree = "<group>"; };
 		EE88A5E6F826551EAEF43760 /* Views.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views.swift; sourceTree = "<group>"; };
 		CA31D718C93E5649A8445F93 /* Main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Main.swift; sourceTree = "<group>"; };
 		E0135B38A82651449F295B3A /* Shortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shortcuts.swift; sourceTree = "<group>"; };
@@ -125,6 +133,10 @@
 							B3F4BB640A1543D0A002DAEA /* PointerEffects.swift */,
 							1C6E472D09D84421A890756E /* PortraitBlur.swift */,
 							728E1D668F2546DAB53ABB97 /* VoiceEnhancer.swift */,
+							36448AFC2CF846EC86C1069D /* EyeContact.swift */,
+							A500C00B14BC41C2B2361A9C /* Scenes.swift */,
+							243CB532FC564DB18EFBD6DB /* PresentationSync.swift */,
+							D8E104E07FBB469BA7227248 /* PresentationViews.swift */,
 							EE88A5E6F826551EAEF43760 /* Views.swift */,
 							CA31D718C93E5649A8445F93 /* Main.swift */,
 							E0135B38A82651449F295B3A /* Shortcuts.swift */,
@@ -242,6 +254,10 @@
 							42D1A08C94004102A3EFBD55 /* PointerEffects.swift in Sources */,
 							30B06AC549BE4822A78C47F5 /* PortraitBlur.swift in Sources */,
 							1717008033684B219745FDB9 /* VoiceEnhancer.swift in Sources */,
+							17ADF4E50A4D44A09409D3A9 /* EyeContact.swift in Sources */,
+							DD67B3C871624AA1ADA8FC26 /* Scenes.swift in Sources */,
+							CFFE4C9934BA42C0A246C9F0 /* PresentationSync.swift in Sources */,
+							3ED5C3295BE54C4EA6BE6AF6 /* PresentationViews.swift in Sources */,
 							EB0E53EE3B3C55D79B9DD226 /* Views.swift in Sources */,
 							8F6690AA4FD35D35853D3A2F /* Main.swift in Sources */,
 							4E1F44E7A7C452C79B45E623 /* Shortcuts.swift in Sources */,
@@ -300,14 +316,14 @@
 			buildSettings = {
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
-				MARKETING_VERSION = 1.4.0;
+				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = studio.local.BubbleRecorder;
 				PRODUCT_MODULE_NAME = BubbleRecorder;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -320,14 +336,14 @@
 			buildSettings = {
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
-				MARKETING_VERSION = 1.4.0;
+				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = studio.local.BubbleRecorder;
 				PRODUCT_MODULE_NAME = BubbleRecorder;
 				PRODUCT_NAME = "$(TARGET_NAME)";
