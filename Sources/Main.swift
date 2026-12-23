@@ -87,10 +87,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     print("Access", access.rawValue, value); fflush(stdout)
                     if !value { break }
                 }
+                // A denied diagnostic must never leave live inputs running
+                // behind a privacy alert while waiting for the user to dismiss it.
                 for _ in 0..<7 {
                     try? await Task.sleep(nanoseconds:1_000_000_000)
                     print(studio.diagnostic); fflush(stdout)
                 }
+                studio.releaseDevices()
                 NSApp.terminate(nil)
             }
         }
@@ -194,6 +197,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let studio else { return .terminateNow }
+        if studio.postProcessing {
+            let alert = NSAlert()
+            alert.messageText = L("Finish editing before quitting", "退出前请先结束编辑")
+            alert.informativeText = L("Finish or cancel the export and close the open panel first.",
+                                      "请等待导出完成或取消导出，再关闭当前面板。")
+            alert.runModal()
+            return .terminateCancel
+        }
         if studio.recording || studio.phase == .saving || studio.phase == .preparing || studio.phase == .counting {
             quitting = true
             if studio.recording { studio.stop() } else { studio.cancel() }
@@ -221,6 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSApp.activate(ignoringOtherApps:true)
     }
     @objc private func control(_ sender: NSMenuItem) { studio.action(sender.tag) }
+    @objc private func openMovie() { studio.openMovie() }
     @objc private func toggleHUD() { studio.showHUD.toggle() }
     @objc private func quit() { NSApp.terminate(nil) }
     private func installMainMenu() {
@@ -232,6 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         appMenu.addItem(withTitle:L("About Bubble Recorder", "关于 Bubble Recorder"),action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle:L("Show Recorder", "显示录制窗口"),action:#selector(show),keyEquivalent:"0").target = self
+        appMenu.addItem(withTitle:L("Open Recording…", "打开录制视频…"),action:#selector(openMovie),keyEquivalent:"o").target = self
         appMenu.addItem(withTitle:L("Close Window", "关闭窗口"),action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         appMenu.addLanguageMenu()
         appMenu.addItem(.separator())

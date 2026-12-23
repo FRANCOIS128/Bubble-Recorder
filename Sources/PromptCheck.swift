@@ -34,9 +34,25 @@ enum PromptCheck {
                         print("Editor",view.bounds,file.path)
                     }
                     studio.prompt.editing = false
+                case "captions":
+                    guard args.indices.contains(i+2) else { throw Captions.missingAudio }
+                    let file = URL(fileURLWithPath:args[i+2])
+                    if args.contains("--ask-speech"), SFSpeechRecognizer.authorizationStatus() == .notDetermined {
+                        await withCheckedContinuation { (c:CheckedContinuation<Void,Never>) in
+                            SFSpeechRecognizer.requestAuthorization { _ in c.resume() }
+                        }
+                    }
+                    let cues = try await Captions.transcribe(source:file) { _ in }
+                    print("Caption count",cues.count,"end",cues.last?.end ?? 0)
+                    if args.contains("--export-fixture") {
+                        _ = try Captions.saveSRT(source:file,cues:cues)
+                        _ = try await Captions.burn(source:file,cues:cues) { _ in }
+                        print("PASS on-device recognition, SRT and MP4")
+                    }
                 case "status":
                     print("Capture permission",CGPreflightScreenCaptureAccess())
-                    print("Speech permission",SFSpeechRecognizer.authorizationStatus() == .authorized)
+                    let speech = SFSpeechRecognizer.authorizationStatus()
+                    print("Speech permission",speech == .authorized,"unrequested",speech == .notDetermined)
                     print("Camera permission",Access.camera.allowed,"Microphone permission",Access.microphone.allowed)
                 case "request":
                     if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }

@@ -11,7 +11,11 @@ compile Sources/{Language,LanguageMenu,RecordingPlan,PromptPolicy}.swift Tests/L
 "$scratch/language"
 compile Sources/{Language,RecordingPlan}.swift Tests/ReleaseTest.swift -o "$scratch/check"
 "$scratch/check"
-compile Sources/{Language,Model,Bubble,Compositor}.swift Tests/BubbleAvoidanceTest.swift -o "$scratch/avoid"
+compile Sources/{Language,Model,Bubble,PointerEffects,Compositor}.swift Tests/BubbleAvoidanceTest.swift -o "$scratch/avoid"
 "$scratch/avoid"
-compile -DMOVIE_TEST Sources/{Language,Model,RecordingPlan,AudioMixer,Compositor,Recorder,RetakeExporter}.swift Tests/{AudioTest,RetakeTest}.swift -o "$scratch/retake"
+compile -DMOVIE_TEST Sources/{Language,Model,RecordingPlan,VoiceEnhancer,AudioMixer,PointerEffects,Compositor,Recorder,RetakeExporter}.swift Tests/{AudioTest,RetakeTest}.swift -o "$scratch/retake"
 "$scratch/retake" "$scratch/Movies"
+compile Sources/{Language,Model,EditPlan}.swift Tests/EditTest.swift -o "$scratch/edit"
+"$scratch/edit" "$scratch/Movies/Original Takes/"*unedited.mp4
+compile Sources/PointerEffects.swift Tests/PointerTest.swift -o "$scratch/pointer"
+"$scratch/pointer"

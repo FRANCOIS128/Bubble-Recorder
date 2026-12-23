@@ -4,6 +4,23 @@ A native macOS recorder for presentations and live demos. Capture one display wh
 
 **Apple silicon · macOS 14+ · Swift · SwiftUI · AppKit**
 
+## Effects, editing and English captions · 1.4.0
+
+Before recording, open **Effects**. All four switches start off. They are saved on this Mac.
+
+- **Zoom on click** eases into a 1.25–2× crop around left and right clicks in other apps on the selected display. **Click rings** can be enabled independently. Both are composited into the recording before the camera layer. No clicks or cursor trail are saved separately.
+- **Enhance voice** reduces steady noise, softens room tails and adjusts microphone levels. With system audio recording enabled, the mixer also uses the playback signal to reduce speaker bleed. Use headphones for difficult rooms.
+- **Blur camera background** uses Vision segmentation on the Mac. The preview and recording share the processed frame. The original image may appear when segmentation fails. Do not rely on this effect to conceal sensitive material.
+
+After recording, choose **Edit** or **Captions** in the preview. The folder button or **⌘O** also opens previous MP4 recordings.
+
+1. Drag the blue handles or use the arrow keys and **Set start** / **Set end**. **Keep selection** trims both ends. **Remove selection** cuts a mistake from the middle. Repeat, undo or reset as needed. The preview reflects applied edits. **Save a Copy** writes a new MP4. Editing uses a 30 fps timeline for Bubble Recorder movies.
+2. Generate captions after editing so timestamps follow the final cut. **Generate Captions** uses the saved audio mix and on-device English (US) recognition. Select a timestamp to check a frame, edit the text, or clear a line to omit it. Export an SRT sidecar or burn the words into a new MP4. Both are saved beside the source without replacing it. Recognition requires macOS permission and an available local model. There is no cloud fallback.
+
+录制前打开 **效果**，可分别开启点击自动放大、点击圆环、人声增强和摄像头背景虚化。放大只作用于成片中的屏幕，摄像头保持原尺寸。录制系统声音时，人声增强会额外减弱外放回声。虚化识别失败时可能显示原背景。
+
+录完在预览页点 **剪辑**，拖动蓝色手柄，选择 **仅保留选区** 去掉首尾，或 **移除选区** 删除中间片段。可多次操作，检查后点 **另存副本**。在剪好的视频上打开 **英文字幕**，生成后可逐句校对、导出 SRT 或嵌入新的 MP4。已有的录制视频可用 **⌘O** 打开。
+
 ## Interface language · 界面语言（1.3.0）
 
 Choose the globe in the top right of the recorder, or **Language** in the app or menu bar menu. Choose **Follow System** (default), **简体中文**, or **English**. Changes take effect immediately and persist on this Mac. Active scripts, playback position, and recording settings are preserved.
@@ -44,7 +61,15 @@ bash Tools/build.sh
 open ".build/Build/Products/Release/Bubble Recorder.app"
 ```
 
-The project uses macOS frameworks only. A local build is ad hoc signed. macOS may ask you to grant screen, camera and microphone access again after rebuilding. Voice tracking also requires Speech Recognition permission and an available on-device English (US) model.
+The project uses macOS frameworks only. Voice tracking and automatic captions require Speech Recognition permission and an available on-device English (US) model.
+
+### Keeping permissions between local builds
+
+The default Xcode project signs for local development. Its ad hoc signatures can change identity at each build. For repeat installs, use a persistent signing identity and keep the same bundle identifier. A one-time change of identity may require fresh consent. macOS controls all permissions.
+
+On a Mac with a dedicated local code-signing identity already in Keychain, you can pin its 40-character certificate SHA-1 fingerprint in `~/Library/Application Support/Bubble Recorder/Signing/identity.sha1`. This file contains only the certificate selector. Keep the private key in Keychain. Use `bash Tools/build.sh` for every local update. The script signs the Release product for this Mac and checks its designated requirement against a certificate-signed copy in `~/Applications`. A missing configured identity or an incompatible update fails the build. Direct Xcode runs do not use this local setting.
+
+To compare two signed versions separately, run `bash Tools/verify-identity.sh "/path/to/old.app" "/path/to/new.app"`. This checks code identity in both directions without reading or changing any privacy grants. See [Apple TN3127](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements). Local signing does not provide Developer ID distribution or notarization.
 
 ## Quick start · 快速上手
 
@@ -76,6 +101,10 @@ Run these commands from a macOS desktop session with Xcode installed.
 bash Tools/test.sh
 bash Tools/release-test.sh
 bash Tools/review-test.sh
+bash Tools/pointer-movie-test.sh
+bash Tools/voice-enhancer-test.sh
+bash Tools/portrait-test.sh
+bash Tools/caption-test.sh
 bash Tools/prompter-test.sh
 ```
 

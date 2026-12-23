@@ -9,9 +9,9 @@ compile() {
 echo "Test results in $scratch"
 compile Sources/{Language,Model,Bubble}.swift Tests/Geometry/main.swift -o "$scratch/geometry"
 "$scratch/geometry"
-compile Sources/{Language,AudioMixer}.swift Tests/AudioTest.swift -o "$scratch/audio"
+compile Sources/{Language,VoiceEnhancer,AudioMixer}.swift Tests/AudioTest.swift -o "$scratch/audio"
 "$scratch/audio" 300
-compile -DMOVIE_TEST Sources/{Language,Model,Recorder,AudioMixer,Compositor}.swift Tests/{AudioTest,MovieTest}.swift -o "$scratch/record"
+compile -DMOVIE_TEST Sources/{Language,Model,Recorder,VoiceEnhancer,AudioMixer,PointerEffects,Compositor}.swift Tests/{AudioTest,MovieTest}.swift -o "$scratch/record"
 compile Tests/Inspect.swift -o "$scratch/inspect"
 compile Tests/Recovery.swift -o "$scratch/recovery"
 "$scratch/record" 5 "$scratch/short"

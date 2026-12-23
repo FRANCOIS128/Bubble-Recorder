@@ -7,14 +7,14 @@
 <key>CFBundleIdentifier</key><string>studio.local.BubbleRecorder</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.3.0</string>
-<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleShortVersionString</key><string>1.4.0</string>
+<key>CFBundleVersion</key><string>7</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSCameraUseContinuityCameraDeviceType</key><true/>
 <key>NSCameraUsageDescription</key><string>Preview the camera and include its circular image in your presentation video on this Mac.</string>
-<key>NSSpeechRecognitionUsageDescription</key><string>Follow your spoken English on this Mac. Your audio and script stay on your device.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Follow your script and create English captions on this Mac. Your audio and script stay on your device.</string>
 <key>NSMicrophoneUsageDescription</key><string>Show your microphone level and record your narration on this Mac.</string>
 <key>NSScreenCaptureUsageDescription</key><string>Record your selected display for the local presentation video.</string>
 <key>NSDesktopFolderUsageDescription</key><string>Save your MP4 files to the Bubble Recordings folder on your desktop.</string>

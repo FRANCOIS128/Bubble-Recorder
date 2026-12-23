@@ -1,5 +1,5 @@
 "NSCameraUsageDescription" = "在本机预览摄像头，并将圆形人像合成到演示视频中。";
-"NSSpeechRecognitionUsageDescription" = "仅在本机识别英文演讲进度，让提词器跟随朗读，不上传语音或讲稿。";
+"NSSpeechRecognitionUsageDescription" = "仅在本机识别英文语音，用于提词器跟读和生成英文字幕，不上传语音或讲稿。";
 "NSMicrophoneUsageDescription" = "显示麦克风音量并在本机录制你的演讲声音。";
 "NSScreenCaptureUsageDescription" = "录制你选择的显示器，用于导出本地演示视频。";
 "NSDesktopFolderUsageDescription" = "将录制的 MP4 存入桌面的 Bubble Recordings 文件夹。";

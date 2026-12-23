@@ -43,7 +43,8 @@ final class Compositor {
             .applyingGaussianBlur(sigma: blur)
             .transformed(by: CGAffineTransform(translationX: 0, y: -blur * 0.65)) : nil
     }
-    func render(screen: CVPixelBuffer, camera: CVPixelBuffer?, placement: Placement, to pixel: CVPixelBuffer) {
+    func render(screen: CVPixelBuffer, camera: CVPixelBuffer?, placement: Placement,
+                effects: PointerEffects.Frame = .init(), to pixel: CVPixelBuffer) {
         let bounds = CGRect(x: 0, y: 0, width: size.width, height: size.height)
         var frame = CIImage(cvPixelBuffer: screen)
         if frame.extent.size != bounds.size {
@@ -52,6 +53,7 @@ final class Compositor {
             frame = fitted.transformed(by: CGAffineTransform(translationX: bounds.midX - fitted.extent.midX,
                       y: bounds.midY - fitted.extent.midY)).composited(over: CIImage(color: .black))
         }
+        frame = effects.applying(to:frame.cropped(to:bounds), in:bounds)
         let rect = size.project(placement.rect)
         if placement.style.visible, let camera, rect.width > 2 {
             let d = rect.width

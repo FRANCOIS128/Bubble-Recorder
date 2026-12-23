@@ -46,6 +46,7 @@ struct MainView: View {
     @State private var options = false
     @State private var goal = false
     @State private var checks = false
+    @State private var effects = false
     private var s: Studio { studio }
     var body: some View {
         VStack(spacing:0) {
@@ -98,9 +99,20 @@ struct MainView: View {
     }
 
     private var header: some View {
-        HStack(spacing:14) {
+        HStack(spacing:11) {
             Text("Bubble Recorder").font(.system(size:19,weight:.semibold)).tracking(-0.45)
             Spacer()
+            Button { s.openMovie() } label: { Image(systemName:"folder") }
+                .iconHelp(L("Open an MP4 to edit or caption (⌘O)", "打开 MP4 剪辑或添加字幕 (⌘O)"))
+                .disabled(!s.canChange || s.postProcessing)
+            Button { effects.toggle() } label: {
+                Label(L("Effects","效果"),systemImage:"wand.and.stars")
+                    .font(.system(size:12,weight:.medium))
+                    .padding(.vertical,5).padding(.horizontal,9)
+                    .background(.primary.opacity(0.065),in:RoundedRectangle(cornerRadius:7))
+                    .foregroundStyle(s.effectsEnabled ? Color.accentColor : Color.primary)
+            }.disabled(!s.canChange)
+                .popover(isPresented:$effects) { EffectsView(studio:s) }
             PromptButton(studio:s,prompt:s.prompt)
             Button { checks.toggle() } label: {
                 Image(systemName:"checklist")
@@ -447,7 +459,7 @@ private struct Settings: View {
 
 // Use AVKit directly. The SwiftUI VideoPlayer overlay can abort while resolving
 // AVPlayerView on this SDK/runtime combination when the first preview is mounted.
-private struct MoviePreview: NSViewRepresentable {
+struct MoviePreview: NSViewRepresentable {
     let player: AVPlayer?
 
     func makeNSView(context: Context) -> AVPlayerView {
@@ -456,6 +468,12 @@ private struct MoviePreview: NSViewRepresentable {
         view.videoGravity = .resizeAspect
         view.player = player
         return view
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: AVPlayerView, context: Context) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height,
+              width.isFinite, height.isFinite else { return nil }
+        return CGSize(width:width,height:height)
     }
 
     func updateNSView(_ view: AVPlayerView, context: Context) {
@@ -472,7 +490,65 @@ private struct MoviePreview: NSViewRepresentable {
     }
 }
 
+struct EffectsView: View {
+    @ObservedObject private var language = LanguageSettings.shared
+    @ObservedObject var studio: Studio
+    var body: some View {
+        VStack(alignment:.leading,spacing:13) {
+            Text(L("Recording effects","录制效果")).font(.headline)
+            Toggle(isOn:$studio.autoZoom) {
+                Label(L("Zoom on click","点击自动放大"),systemImage:"plus.magnifyingglass")
+                    .frame(maxWidth:.infinity,alignment:.leading)
+            }
+            if studio.autoZoom {
+                HStack {
+                    Slider(value:$studio.zoomFactor,in:1.25...2,step:0.05)
+                        .accessibilityLabel(L("Zoom factor","放大倍数"))
+                    Text(String(format:"%.2f×",studio.zoomFactor)).monospacedDigit()
+                }.padding(.leading,24)
+            }
+            Toggle(isOn:$studio.clickRings) {
+                Label(L("Click rings","点击圆环"),systemImage:"circle.dotted")
+                    .frame(maxWidth:.infinity,alignment:.leading)
+            }
+            hint(L("Only in the video. The camera stays in place.",
+                   "仅作用于成片，摄像头不会跟随画面放大。"))
+            Divider()
+            Toggle(isOn:$studio.voiceEnhancement) {
+                Label(L("Enhance voice","人声增强"),systemImage:"waveform")
+                    .frame(maxWidth:.infinity,alignment:.leading)
+            }.disabled(!studio.wantsMic)
+            hint(!studio.wantsMic ? L("Select a microphone first.","请先选择麦克风。") :
+                L("Reduce noise and even out speech. Record system audio to reduce playback echo.",
+                  "降低底噪、平衡人声音量。录制系统声音时还会减弱外放回声。"))
+            Divider()
+            Toggle(isOn:$studio.backgroundBlur) {
+                Label(L("Blur camera background","摄像头背景虚化"),systemImage:"person.crop.circle")
+                    .frame(maxWidth:.infinity,alignment:.leading)
+            }.disabled(!studio.wantsCamera)
+            hint(!studio.wantsCamera ? L("Select a camera first.","请先选择摄像头。") :
+                L("If no person is detected, the original background can appear.",
+                  "识别不到人物时会显示原背景，请勿用于遮挡敏感信息。"))
+        }.toggleStyle(.switch).controlSize(.small).font(.body)
+            .padding(18).frame(width:300)
+    }
+    private func hint(_ message: String) -> some View {
+        Text(message).font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal:false,vertical:true).padding(.leading,24)
+    }
+}
+
 private struct Review: View {
+    private enum Tool: Int, Identifiable {
+        case trim, captions
+        var id: Int { rawValue }
+    }
+    @State private var tool: Tool?
+    private func open(_ next: Tool) {
+        studio.video?.pause()
+        studio.postProcessing = true
+        tool = next
+    }
     @ObservedObject private var language = LanguageSettings.shared
     @ObservedObject var studio: Studio
     let url: URL
@@ -491,12 +567,21 @@ private struct Review: View {
             }
             MoviePreview(player:studio.video).frame(height:studio.edited ? 273 : 302).clipShape(RoundedRectangle(cornerRadius:10))
             HStack {
+                Button { open(.trim) } label: { Label(L("Edit","剪辑"),systemImage:"scissors") }
+                Button { open(.captions) } label: { Label(L("Captions","英文字幕"),systemImage:"captions.bubble") }
+                Divider().frame(height:16)
                 Button(L("Open Video", "打开视频")) { studio.video?.pause(); NSWorkspace.shared.open(url) }
                 Button(L("Show in Finder", "在访达中显示")) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                 Spacer()
                 Button(L("New Recording", "新建录制")) { studio.setup() }.buttonStyle(.borderedProminent)
-            }
+            }.disabled(studio.postProcessing)
         }.padding(20)
+        .sheet(item:$tool,onDismiss:{ studio.postProcessing = false }) { choice in
+            switch choice {
+            case .trim: MovieEditor(source:url,onExport:studio.showCopy)
+            case .captions: CaptionPanel(source:url,onExport:studio.showCopy)
+            }
+        }
     }
 }
 

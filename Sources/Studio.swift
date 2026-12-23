@@ -58,6 +58,20 @@ final class Studio: ObservableObject {
     let keys = Shortcuts()
     let bubble = BubbleController()
     private let inputs = Inputs()
+    private let portrait = PortraitBlur()
+    private var mouseMonitor: Any?
+    @Published var autoZoom = false { didSet { prefs.set(autoZoom,forKey:"autoZoom") } }
+    @Published var clickRings = false { didSet { prefs.set(clickRings,forKey:"clickRings") } }
+    @Published var zoomFactor = 1.5 { didSet { prefs.set(zoomFactor,forKey:"zoomFactor") } }
+    @Published var voiceEnhancement = false { didSet { prefs.set(voiceEnhancement,forKey:"voiceEnhancement") } }
+    @Published var backgroundBlur = false {
+        didSet {
+            prefs.set(backgroundBlur,forKey:"backgroundBlur")
+            portrait.setEnabled(backgroundBlur)
+        }
+    }
+    @Published var postProcessing = false
+    var effectsEnabled: Bool { autoZoom || clickRings || (voiceEnhancement && wantsMic) || (backgroundBlur && wantsCamera) }
     private let frames = Frames()
     private let route = AudioRoute()
     private let prefs = UserDefaults.standard
@@ -171,11 +185,17 @@ final class Studio: ObservableObject {
 
     init() {
         prefs.register(defaults:["countdown":true,"cursor":true,"hud":true,"mirror":true,"shadow":true,
-                                 "avoidPointer":true,"retakeSeconds":5,"diameter":176.0,"border":3.0,"target":300])
+                                 "zoomFactor":1.5,"avoidPointer":true,"retakeSeconds":5,"diameter":176.0,"border":3.0,"target":300])
         if let path = prefs.string(forKey:"output") { output = URL(fileURLWithPath:path, isDirectory:true) }
         avoidPointer = prefs.bool(forKey:"avoidPointer")
         let seconds = prefs.integer(forKey:"retakeSeconds")
         retakeSeconds = [5,10,15].contains(seconds) ? seconds : 5
+        autoZoom = prefs.bool(forKey:"autoZoom")
+        clickRings = prefs.bool(forKey:"clickRings")
+        zoomFactor = min(2,max(1.25,prefs.double(forKey:"zoomFactor")))
+        voiceEnhancement = prefs.bool(forKey:"voiceEnhancement")
+        backgroundBlur = prefs.bool(forKey:"backgroundBlur")
+        portrait.setEnabled(backgroundBlur)
         cursor = prefs.bool(forKey:"cursor")
         native = prefs.bool(forKey:"native")
         countdown = prefs.bool(forKey:"countdown")
@@ -205,12 +225,15 @@ final class Studio: ObservableObject {
         bubble.onHide = { [weak self] in self?.style.visible = false }
         keys.onAction = { [weak self] i in self?.action(i) }
         inputs.onScreen = { [frames] buffer, _ in frames.set(screen:buffer) }
-        inputs.onCamera = { [weak self,frames] buffer, t, id in
-            guard frames.receive(buffer,time:t,from:id) else { return }
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.previewing, self.lastCamera == id, let latest = frames.latest.1 else { return }
-                if !self.cameraReady { self.cameraReady = true; self.updateBubble() }
-                self.bubble.showFrame(latest)
+        inputs.onCamera = { [weak self,frames,portrait] buffer, t, id in
+            portrait.submit(buffer,time:t,id:id) { [weak self,frames] image, time, cameraID in
+                guard frames.receive(image,time:time,from:cameraID) else { return }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.previewing, self.lastCamera == cameraID,
+                          let latest = frames.latest.1 else { return }
+                    if !self.cameraReady { self.cameraReady = true; self.updateBubble() }
+                    self.bubble.showFrame(latest)
+                }
             }
         }
         inputs.onMic = { [weak self,frames,route,voice=prompt.voice] buffer, t, id in
@@ -273,6 +296,8 @@ final class Studio: ObservableObject {
         refresh()
     }
     func releaseDevices() {
+        stopMonitoringClicks()
+        portrait.reset()
         prompt.finish()
         previewing = false
         lastCamera = ""; lastMic = ""
@@ -288,6 +313,7 @@ final class Studio: ObservableObject {
         let micID = micGranted && wantsMic ? mic : ""
         frames.select(camera:camID,mic:micID)
         if camID != lastCamera {
+            portrait.reset()
             lastCamera = camID
             cameraReady = false
             bubble.close()
@@ -334,7 +360,7 @@ final class Studio: ObservableObject {
             }
         }
         let allowed = access.allowed
-        if !allowed {
+        if !allowed && !CommandLine.arguments.contains("--check-access") {
             permission = access
             issue = access == .screen ? L("Allow screen recording in System Settings. If macOS asks, quit and reopen Bubble Recorder.", "请在系统设置中允许录屏。如果 macOS 提示需要重新启动应用，请退出并重新打开 Bubble Recorder。") :
                 L("Allow \(access.displayName) access in System Settings, or select Off for this device.", "请在系统设置中允许访问\(access.displayName)，或在设备菜单中选择“关闭”。")
@@ -343,7 +369,7 @@ final class Studio: ObservableObject {
         return allowed
     }
     func action(_ i: Int) {
-        guard !prompt.editing else { return }
+        guard !prompt.editing, !postProcessing else { return }
         switch i {
         case 0: if recording { stop() } else if phase == .counting { cancel() } else if phase == .review { setup(); begin() } else if canChange { begin() }
         case 1: pause()
@@ -361,7 +387,7 @@ final class Studio: ObservableObject {
         }
     }
     func begin() {
-        guard canChange, !uiCheck, !prompt.editing else { return }
+        guard canChange, !uiCheck, !prompt.editing, !postProcessing else { return }
         if !previewing { setup(); present?() }
         resetRetakes()
         prompt.prepare()
@@ -424,7 +450,10 @@ final class Studio: ObservableObject {
                 }
                 guard self.screen?.frame == screen.frame, self.size?.points == size.points else { throw RecorderError(L("Display changed. Try again.", "显示器已变化，请重试。")) }
                 try requireStreams()
-                let movie = try Recorder(directory:output, size:size, frames:frames, audio:wantsMic || system)
+                try monitorClicks(on:screen.displayID)
+                let pointer = PointerEffects(zoom:autoZoom ? zoomFactor : 1,rings:clickRings)
+                let movie = try Recorder(directory:output, size:size, frames:frames, audio:wantsMic || system,
+                                         enhanceVoice:voiceEnhancement && wantsMic, effects:pointer)
                 movie.onError = { [weak self] reason in
                     DispatchQueue.main.async { [weak self] in
                         guard let self, self.generation == token else { return }
@@ -451,6 +480,29 @@ final class Studio: ObservableObject {
                 if token == generation { failure(error.localizedDescription) }
             }
         }
+    }
+    // A global mouse monitor only receives other apps' events. Interacting with
+    // our prompter, floating controls or draggable camera cannot trigger a zoom.
+    private func monitorClicks(on screenID: CGDirectDisplayID) throws {
+        stopMonitoringClicks()
+        guard autoZoom || clickRings else { return }
+        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak self] event in
+            MainActor.assumeIsolated {
+                let screens = NSScreen.screens
+                guard let self, self.phase == .recording, let location = event.cgEvent?.location,
+                      let top = screens.first?.frame.maxY,
+                      let display = screens.first(where:{ $0.displayID == screenID })?.frame,
+                      let point = PointerEffects.normalized(location,mainTop:top,display:display) else { return }
+                self.recorder?.click(point,at:hostSeconds())
+            }
+        }
+        if mouseMonitor == nil {
+            throw RecorderError(L("Mouse events unavailable. Turn off click effects and try again.",
+                                  "无法获取鼠标事件。请关闭鼠标效果再试。"))
+        }
+    }
+    private func stopMonitoringClicks() {
+        if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor); self.mouseMonitor = nil }
     }
     private func requireStreams() throws {
         let now = hostSeconds(), times = frames.timestamps
@@ -545,6 +597,7 @@ final class Studio: ObservableObject {
         generation += 1
         pendingCheck = nil
         phase = .saving
+        stopMonitoringClicks()
         Task {
             await inputs.stopScreen()
             frames.set(screen:nil)
@@ -563,6 +616,7 @@ final class Studio: ObservableObject {
         guard recording, let recorder else { return }
         let t = hostSeconds()
         phase = .saving
+        stopMonitoringClicks()
         route.current = nil
         prompt.finish()
         timer?.invalidate(); timer = nil
@@ -596,7 +650,32 @@ final class Studio: ObservableObject {
             }
         }
     }
+    func openMovie() {
+        guard canChange || phase == .review, !prompt.editing, !postProcessing else { return }
+        player?.pause()
+        postProcessing = true
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.mpeg4Movie]
+        panel.directoryURL = output
+        panel.prompt = L("Open", "打开")
+        guard panel.runModal() == .OK, let url = panel.url else { postProcessing = false; return }
+        Task {
+            defer { postProcessing = false }
+            do {
+                let asset = AVURLAsset(url:url)
+                guard try await asset.load(.isPlayable), try await !asset.loadTracks(withMediaType:.video).isEmpty else {
+                    throw RecorderError(L("Choose a playable MP4 video.", "请选择可播放的 MP4 视频。"))
+                }
+                showCopy(url)
+            } catch { issue = error.localizedDescription }
+        }
+    }
+    func showCopy(_ url: URL) {
+        resetRetakes()
+        review(url)
+    }
     func review(_ url: URL) {
+        player?.pause()
         releaseDevices()
         file = url
         player = AVPlayer(url:url)

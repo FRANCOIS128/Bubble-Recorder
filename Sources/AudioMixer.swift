@@ -12,6 +12,8 @@ final class AudioMixer {
     private let voice = Lane()
     private let system = Lane()
     private var cursor = 0
+    private var enhancer: VoiceEnhancer?
+    private var cuts = [Int]()
     private(set) var failure: String?
     var writtenSeconds: Double { Double(cursor) / Double(Self.rate) }
 
@@ -22,8 +24,17 @@ final class AudioMixer {
         AVEncoderBitRateKey: 192_000
     ], sourceFormatHint: format.formatDescription)
 
-    init() {
+    init(enhanceVoice: Bool = false) {
+        enhancer = enhanceVoice ? VoiceEnhancer() : nil
         input.expectsMediaDataInRealTime = true
+    }
+
+    // The mixer renders behind the live clock. Reset exactly at the splice
+    // so speech and echo estimates don't span a pause.
+    func markDiscontinuity(at seconds: Double) {
+        guard enhancer != nil, seconds.isFinite else { return }
+        let cut = max(cursor, Int((seconds * Double(Self.rate)).rounded()))
+        if cuts.last != cut { cuts.append(cut) }
     }
 
     /// Each source has its own bounded ring. Writing by timestamp means an
@@ -183,6 +194,20 @@ final class AudioMixer {
         guard CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: nil,
             totalLengthOut: nil, dataPointerOut: &raw) == noErr, let raw else { return nil }
         let data = UnsafeMutableRawPointer(raw).assumingMemoryBound(to: Float.self)
+        if var processor = enhancer {
+            for i in 0..<frames {
+                if let cut = cuts.first, cursor + i >= cut {
+                    processor = VoiceEnhancer()
+                    enhancer = processor
+                    cuts.removeFirst()
+                }
+                let offset = (cursor + i) % Self.capacity * 2
+                let enhanced = processor.process(left: voice.samples[offset], right: voice.samples[offset + 1],
+                                                  reference: (system.samples[offset] + system.samples[offset + 1]) * 0.5)
+                voice.samples[offset] = enhanced.0
+                voice.samples[offset + 1] = enhanced.1
+            }
+        }
         for i in 0..<(frames * 2) {
             let offset = (cursor * 2 + i) % (Self.capacity * 2)
             let v = voice.samples[offset] + system.samples[offset]

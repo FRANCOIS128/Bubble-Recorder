@@ -34,6 +34,7 @@ final class ReviewTest: NSObject, NSApplicationDelegate {
                 for i in 1...6 {
                     try await studio.exerciseStop(in:directory,cycle:i)
                     precondition(window.isVisible && window.contentView!.bounds.height > 300)
+                    if i == 1 { try await ReviewPanels.exercise(studio,window,directory) }
                     studio.setup()
                     try await Task.sleep(nanoseconds:150_000_000)
                     precondition(studio.phase == .setup && studio.video == nil && studio.file == nil)

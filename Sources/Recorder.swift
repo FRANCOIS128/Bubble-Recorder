@@ -63,6 +63,7 @@ final class Recorder {
     private let writer: AVAssetWriter
     private let video: AVAssetWriterInput
     private let adaptor: AVAssetWriterInputPixelBufferAdaptor
+    private var effects: PointerEffects
     private let mixer: AudioMixer?
     private var clock: RecordingClock?
     private var timer: DispatchSourceTimer?
@@ -73,12 +74,14 @@ final class Recorder {
     private var stopped = false
     var onError: ((String) -> Void)?
 
-    init(directory: URL, size: MovieSize, frames: Frames, audio: Bool) throws {
+    init(directory: URL, size: MovieSize, frames: Frames, audio: Bool,
+         enhanceVoice: Bool = false, effects: PointerEffects = PointerEffects()) throws {
         self.frames = frames
         paths = try MoviePaths(directory: directory)
         writer = try AVAssetWriter(outputURL: paths.partial, fileType: .mp4)
         compositor = Compositor(size)
-        mixer = audio ? AudioMixer() : nil
+        self.effects = effects
+        mixer = audio ? AudioMixer(enhanceVoice:enhanceVoice) : nil
         let rate = size.videoBitrate
         video = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: size.width,
@@ -133,7 +136,20 @@ final class Recorder {
         }
     }
     func mute(_ value: Bool) { queue.async { self.muted = value } }
-    func togglePause(at t: Double) { queue.async { self.clock?.toggle(at: t) } }
+    func click(_ point: CGPoint, at host: Double) {
+        queue.async {
+            guard let clock = self.clock, clock.paused == nil, !self.stopped,
+                  host >= max(clock.start,clock.lastResume) else { return }
+            self.effects.click(point,at:clock.time(at:host))
+        }
+    }
+    func togglePause(at t: Double) {
+        queue.async {
+            self.clock?.toggle(at:t)
+            self.effects.reset()
+            self.mixer?.markDiscontinuity(at:self.clock?.time(at:t) ?? 0)
+        }
+    }
 
     private func fail(_ reason: String) {
         guard !reported else { return }
@@ -171,7 +187,8 @@ final class Recorder {
         var pixel: CVPixelBuffer?
         let limits = [kCVPixelBufferPoolAllocationThresholdKey as String: 10] as CFDictionary
         guard CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, limits, &pixel) == kCVReturnSuccess, let pixel else { return }
-        compositor.render(screen: display, camera: camera, placement: placement, to: pixel)
+        compositor.render(screen: display, camera: camera, placement: placement,
+                          effects: effects.sample(at:elapsed), to: pixel)
         if adaptor.append(pixel, withPresentationTime: CMTime(value: index, timescale: 30)) {
             held = pixel
             lastFrame = index
